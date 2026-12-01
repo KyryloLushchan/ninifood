@@ -159,7 +159,7 @@ export const hrefAmp = (u: string) => u.replace(/&/g, '&amp;');
 
 /** Ссылки Google Maps рейса (по частям, если точек больше лимита ссылки): замкнутый — до кухни, открытый — до последней точки. */
 export const tripLinks = (t: CourierTrips<ReportDelivery>['trips'][number]) =>
-  `🗺 ${t.links.length === 1 ? `<a href="${hrefAmp(t.links[0])}">Открыть в Google Maps</a>` : t.links.map((u, i) => `<a href="${hrefAmp(u)}">Часть ${i + 1}/${t.links.length}</a>`).join(' · ')} (${t.closed ? 'кухня → … → кухня' : t.toFinish ? 'кухня → … → 🏠 Финиш' : 'кухня → … → последняя точка'})${t.toFinish ? `\n🏠 Финиш: ≈ ${(Math.round(t.finishKm * 10) / 10).toString().replace('.', ',')} км от последней точки (в ЗП не входит)` : ''}`;
+  `🗺 ${t.links.length === 1 ? `<a href="${hrefAmp(t.links[0])}">Открыть в Google Maps</a>` : t.links.map((u, i) => `<a href="${hrefAmp(u)}">Часть ${i + 1}/${t.links.length}</a>`).join(' · ')} (кухня → … → кухня)`;
 
 /** Блок курьера: рейсы («🚚 Рейс N — порц. · км · время»), точки со сквозной нумерацией и временем, ссылки рейса в его конце. */
 function courierBlock(cr: CourierTrips<ReportDelivery>, couriers: 1 | 2, index: number): string[] {
@@ -169,7 +169,7 @@ function courierBlock(cr: CourierTrips<ReportDelivery>, couriers: 1 | 2, index: 
   let no = 0;
   cr.trips.forEach((t, ti) => {
     // заголовок рейса идёт одним куском с первой точкой — при разбиении на сообщения они не разъезжаются
-    let title: string | null = `🚚 <b>Рейс ${ti + 1}</b> — ${t.portions} порц. · ${kmText(t.km)} · ${hhmm(t.startMin)}–${hhmm(t.endMin)}${t.overCapacity ? ' 🔴 больше вместимости' : ''}${t.box ? (t.box === 'box' ? ' · 📦 с ящиком' : ' · 🎒 без ящика') : ''}`;
+    let title: string | null = `🚚 <b>Рейс ${ti + 1}</b> — ${t.portions} порц. · ${kmText(t.km)} · ${hhmm(t.startMin)}–${hhmm(t.endMin)}${t.overCapacity ? ' 🔴 больше вместимости' : ''}`;
     t.stops.forEach((s) => {
       no++;
       const list = mergeSameClient(s.stop.items);

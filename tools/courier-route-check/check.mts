@@ -60,7 +60,7 @@ const { publishRoute, syncRoute } = await import(`${ROOT}/supabase/functions/_sh
 // ── данные: кухня, финиш (FPT City), 04.11 ──
 const DATE = '2026-11-04';
 const K = { lat: 16.0462726, lng: 108.2356202 }, F = { lat: 15.9824019, lng: 108.2603871 };
-for (const [key, value] of Object.entries({ kitchen_lat: String(K.lat), kitchen_lng: String(K.lng), couriers_count: '1', trip_capacity: '9', courier_finish_lat: String(F.lat), courier_finish_lng: String(F.lng), courier_finish_radius_km: '3', courier_tg_ids: '777' })) store.settings.push({ key, value });
+for (const [key, value] of Object.entries({ kitchen_lat: String(K.lat), kitchen_lng: String(K.lng), couriers_count: '1', trip_capacity: '9', courier_tg_ids: '777' })) store.settings.push({ key, value });
 const at = (e: number, n: number) => ({ lat: K.lat + n / 111, lng: K.lng + e / (111 * Math.cos((K.lat * Math.PI) / 180)) });
 const nearF = (dn: number, de: number) => ({ lat: F.lat + dn / 111, lng: F.lng + de / 107 });
 let dayId = 0, ordNo = 1100;

@@ -1,10 +1,10 @@
 // Данные и план дня для ночных сообщений (отчёт курьеру, порции кухне, маршрут в группу курьера): один источник, чтобы все три считали одно и то же.
 import type { ReportDelivery } from './courier-report.ts';
-import { parseTripSettings, tripForDate, type RouteOverride, type TripSettings } from './trips.ts';
+import { parseTripSettings, type RouteOverride, type TripSettings } from './trips.ts';
 import type { LatLng } from './route.ts';
 import { nickKey, noteBody, noteNick } from './dated-notes.ts';
 
-const SETTING_KEYS = ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min', 'courier_finish_lat', 'courier_finish_lng', 'courier_finish_radius_km', 'trip_nobox_portions', 'trip_box_threshold'];
+const SETTING_KEYS = ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min'];
 
 /** Заказы new (⏳) + confirmed + delivered на дату (отменённые не считаются; delivered остаются в плане, чтобы рейсы не «плыли» в течение дня). */
 export async function loadDayRows(db: any, date: string): Promise<{ error: string | null; rows: any[] }> {
@@ -33,7 +33,7 @@ export async function loadDayPlan(db: any, date: string, rows: any[], couriersOv
   const klng = Number(cfg.kitchen_lng);
   const kitchen = cfg.kitchen_lat && cfg.kitchen_lng && Number.isFinite(klat) && Number.isFinite(klng) ? { lat: klat, lng: klng } : null;
   const couriers: 1 | 2 = couriersOverride ?? (cfg.couriers_count === '2' ? 2 : 1);
-  const trip = tripForDate(parseTripSettings(cfg), date);
+  const trip = parseTripSettings(cfg);
   const { data: ov } = await db.from('route_overrides').select('couriers, assign').eq('date', date).maybeSingle();
   const override: RouteOverride | null = ov ? { couriers: ov.couriers === 2 ? 2 : 1, assign: ov.assign ?? {} } : null;
   // Датированные заметки кухне с @ником клиента → строка «📝 …» в его точке (отчёт Orders и маршрут курьера)

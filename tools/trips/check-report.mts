@@ -2,7 +2,7 @@
 //   node --experimental-strip-types tools/trips/check-report.mts
 import { buildCourierReport, type ReportDelivery } from '../../supabase/functions/_shared/courier-report.ts';
 import { buildKitchenMessage } from '../../supabase/functions/_shared/kitchen-report.ts';
-import { DEFAULT_TRIP_SETTINGS as ST, planDay } from '../../supabase/functions/_shared/trips.ts';
+import { DEFAULT_TRIP_SETTINGS as ST, FPT_ZONE, planDay } from '../../supabase/functions/_shared/trips.ts';
 
 const K = { lat: 16.0462726, lng: 108.2356202 };
 let seed = 11;
@@ -17,6 +17,9 @@ const items = Array.from({ length: 24 }, (_, i) => mk(i));
 // два заказа одного клиента на одном адресе + другой клиент на том же адресе
 items.push(mk(100, { address: 'Same House 1', lat: K.lat + 0.03, lng: K.lng + 0.01, telegram: '@same_client' }), mk(101, { address: 'Same House 1', lat: K.lat + 0.03, lng: K.lng + 0.01, telegram: '@same_client' }), mk(102, { address: 'Same House 1', lat: K.lat + 0.03, lng: K.lng + 0.01, telegram: '@other_client' }));
 items.push(mk(200, { lat: null, lng: null, address: 'No coords' }));
+// зона FPT City — всегда такси (проверяется в check-kitchen-end.mts): из данных этой проверки такие точки убираем
+const inFpt = (d: ReportDelivery) => d.lat != null && d.lng != null && Math.hypot((d.lat - FPT_ZONE.lat) * 111, (d.lng - FPT_ZONE.lng) * 107) <= FPT_ZONE.radiusKm + 0.5;
+for (let i = items.length - 1; i >= 0; i--) if (inFpt(items[i])) items.splice(i, 1);
 const total = items.reduce((s, d) => s + d.qty, 0);
 const pending = items.filter((d) => d.status === 'new').length;
 

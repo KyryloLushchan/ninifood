@@ -4,11 +4,9 @@ import { useEffect, useState } from 'react';
 import { ruError } from '@/lib/admin/errors';
 import { adminDb } from '@/lib/admin/client';
 import { labelFull, labelShort } from '@/lib/dates';
-import { AddressInput } from './AddressEditor';
 import { DiscountCard } from './DiscountCard';
 import { KitchenNotesCard } from './KitchenNotesCard';
 import { VipCard } from './VipCard';
-import type { PlaceInfo } from '@/lib/places';
 import { Btn, Card, Err, Label, inputCls } from './ui';
 import { useReadOnly } from './role';
 
@@ -28,9 +26,7 @@ const BTN_FLAGS = [
 const btnOn = (v: Record<string, string>, b: (typeof BTN_FLAGS)[number]) => (v[b.key] === undefined || v[b.key] === '' ? b.def : v[b.key] === '1');
 
 const TRIPS = [
-  { key: 'trip_capacity', label: 'Порций за рейс (обычные рейсы и последний «с ящиком»)', kind: 'int', min: 1, max: 50 },
-  { key: 'trip_nobox_portions', label: 'Без ящика, порций (последний рейс в район FPT, если порций там не больше порога)', kind: 'int', min: 1, max: 50 },
-  { key: 'trip_box_threshold', label: 'Порог для ящика: порций в районе FPT больше этого — рейс с ящиком', kind: 'int', min: 0, max: 50 },
+  { key: 'trip_capacity', label: 'Порций за рейс', kind: 'int', min: 1, max: 50 },
   { key: 'courier_speed_kmh', label: 'Средняя скорость, км/ч', kind: 'num', min: 5, max: 80 },
   { key: 'stop_minutes', label: 'Время на точку, мин', kind: 'num', min: 0, max: 30 },
   { key: 'road_factor', label: 'Коэффициент дорог к прямой (по умолчанию 1,3)', kind: 'num', min: 1, max: 3 },
@@ -46,7 +42,7 @@ const PAY = [
   { key: 'courier_lunch', label: 'Обед курьера, ₫/день (вычитается из ЗП за каждый рабочий день; 0 — не вычитать)', kind: 'int', min: 0, max: 1000000 },
 ] as const;
 const PAY_DEFAULTS: Record<string, string> = { courier_lunch: '50000', courier_lunch_from: '2026-11-05', extra_portions: '2', courier_pay_from: '2026-11-02', courier_pay_per_address: '20000', courier_fuel_l100: '2.2', courier_fuel_price: '26000' };
-const TRIP_DEFAULTS: Record<string, string> = { trip_capacity: '18', trip_nobox_portions: '3', trip_box_threshold: '3', courier_speed_kmh: '25', stop_minutes: '4', road_factor: '1.3', depart_time: '13:00', deadline_time: '16:00', trip_gap_min: '10' };
+const TRIP_DEFAULTS: Record<string, string> = { trip_capacity: '18', courier_speed_kmh: '25', stop_minutes: '4', road_factor: '1.3', depart_time: '13:00', deadline_time: '16:00', trip_gap_min: '10' };
 
 const FIELDS = [
   { key: 'price_single', label: 'Цена обеда, ₫', numeric: true, time: false },
@@ -123,32 +119,6 @@ export function SettingsTab() {
     setBusy(false);
     if (error) setError(ruError(error.message));
     else setMsg('Параметры ЗП курьера сохранены. Применятся к расчёту (уже выплаченные дни не меняются).');
-  };
-
-  /** «Финиш курьера»: адрес из подсказок Google (координаты берутся из выбранного места) или очистка (тогда последний рейс открытый, как раньше). */
-  const saveFinish = async (clear: boolean) => {
-    if (!values) return;
-    setError('');
-    setMsg('');
-    const lat = clear ? '' : (values.courier_finish_lat ?? '').trim();
-    const lng = clear ? '' : (values.courier_finish_lng ?? '').trim();
-    if (!clear && (!(values.courier_finish_address ?? '').trim() || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng)) || Number(lat) < 15.9 || Number(lat) > 16.2 || Number(lng) < 107.9 || Number(lng) > 108.5 || !lat || !lng)) {
-      return setError('Выберите адрес финиша из подсказок (должен быть в Дананге).');
-    }
-    const radius = (values.courier_finish_radius_km ?? '3').trim().replace(',', '.');
-    if (!clear && (radius === '' || !Number.isFinite(Number(radius)) || Number(radius) < 0.1 || Number(radius) > 30)) return setError('Проверьте поле: Радиус вокруг финиша, км (0,1–30).');
-    setBusy(true);
-    const rows = [
-      ...(clear ? [] : [{ key: 'courier_finish_radius_km', value: radius, is_public: false }]),
-      { key: 'courier_finish_address', value: clear ? '' : values.courier_finish_address.trim(), is_public: false },
-      { key: 'courier_finish_lat', value: lat, is_public: false },
-      { key: 'courier_finish_lng', value: lng, is_public: false },
-    ];
-    const { error } = await adminDb.from('settings').upsert(rows, { onConflict: 'key' });
-    setBusy(false);
-    if (error) return setError(ruError(error.message));
-    if (clear) setValues({ ...values, courier_finish_address: '', courier_finish_lat: '', courier_finish_lng: '' });
-    setMsg(clear ? 'Финиш убран: последний рейс заканчивается на последней точке.' : 'Финиш сохранён. Со следующего отчёта последний рейс заканчивается здесь.');
   };
 
   const saveTrips = async () => {
@@ -258,11 +228,6 @@ export function SettingsTab() {
           {row('Кнопки клиенту', BTN_FLAGS.filter((b) => btnOn(values, b)).map((b) => b.label).join(', ') || 'нет')}
           {row('Курьер: Telegram id', values[COURIER_IDS_KEY] || '—')}
           {row('Доп. порции в день (кухня)', values.extra_portions ?? '2')}
-        </Card>
-        <Card className="divide-y divide-line">
-          <div className="pb-2 text-[17px] font-extrabold">Финиш курьера</div>
-          {row('Адрес финиша (дом курьера)', values.courier_finish_address || '—')}
-          {row('Радиус вокруг финиша, км', values.courier_finish_radius_km ?? '3')}
         </Card>
         <Card className="divide-y divide-line">
           <div className="pb-2 text-[17px] font-extrabold">ЗП курьера</div>
@@ -386,34 +351,6 @@ export function SettingsTab() {
           </div>
         </div>
         <Btn onClick={saveCouriers} disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить курьеров'}</Btn>
-      </Card>
-      <Card className="flex flex-col gap-3">
-        <div className="text-[17px] font-extrabold">Финиш курьера</div>
-        <div>
-          <Label>Адрес финиша (дом курьера; последний рейс дня заканчивается здесь; при 2 курьерах — у первого)</Label>
-          <AddressInput
-            value={values.courier_finish_address ?? ''}
-            onText={(v) => setValues({ ...values, courier_finish_address: v, courier_finish_lat: '', courier_finish_lng: '' })}
-            onPlace={(p: PlaceInfo) => setValues({ ...values, courier_finish_address: p.text, courier_finish_lat: String(p.lat), courier_finish_lng: String(p.lng) })}
-          />
-          <div className="mt-1 text-xs text-ink-muted">
-            {values.courier_finish_lat && values.courier_finish_lng ? `Точка: ${values.courier_finish_lat}, ${values.courier_finish_lng}` : 'Выберите адрес из подсказок — без выбора точка не определяется.'}
-          </div>
-        </div>
-        <div>
-          <Label>Радиус вокруг финиша, км (точки внутри него — всегда отдельный последний рейс до дома)</Label>
-          <input className={inputCls} inputMode="decimal" value={values.courier_finish_radius_km ?? '3'} onChange={(e) => setValues({ ...values, courier_finish_radius_km: e.target.value })} />
-        </div>
-        {values.courier_finish_lat && values.courier_finish_lng && (
-          <a href={`https://www.google.com/maps/search/?api=1&query=${values.courier_finish_lat},${values.courier_finish_lng}`} target="_blank" rel="noreferrer" className="text-sm font-bold">
-            Проверить точку на карте →
-          </a>
-        )}
-        <div className="flex gap-2">
-          <Btn className="flex-1" onClick={() => void saveFinish(false)} disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить финиш'}</Btn>
-          <Btn kind="ghost" onClick={() => void saveFinish(true)} disabled={busy}>Убрать</Btn>
-        </div>
-        <div className="text-xs text-ink-muted">Бензин в ЗП считается до последнего заказа; отрезок «последний заказ → дом» в ЗП не входит. Нет финиша — последний рейс открытый, как раньше.</div>
       </Card>
       <Card className="flex flex-col gap-3">
         <div className="text-[17px] font-extrabold">ЗП курьера</div>

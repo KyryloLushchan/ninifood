@@ -168,7 +168,7 @@ export function buildRoutePlan(date: string, plan: DayPlan<ReportDelivery>, cour
         text:
           cl === 'vi'
             ? `${prefix}🚚 <b>${VI.tripWord} ${ti + 1}</b> — ${VI.suat(t.portions)} · ${kmText(t.km).replace('км', 'km')} · ${hhmm(t.startMin)}–${hhmm(t.endMin)}${t.overCapacity ? VI.overCapacity : ''}\n${tripLinksVi(t)}`
-            : `${prefix}🚚 <b>Рейс ${ti + 1}</b> — ${t.portions} порц. · ${kmText(t.km)} · ${hhmm(t.startMin)}–${hhmm(t.endMin)}${t.overCapacity ? ' 🔴 больше вместимости' : ''}${t.box ? (t.box === 'box' ? ' · 📦 с ящиком' : ' · 🎒 без ящика') : ''}\n${tripLinks(t)}`,
+            : `${prefix}🚚 <b>Рейс ${ti + 1}</b> — ${t.portions} порц. · ${kmText(t.km)} · ${hhmm(t.startMin)}–${hhmm(t.endMin)}${t.overCapacity ? ' 🔴 больше вместимости' : ''}\n${tripLinks(t)}`,
         stops,
       });
     });

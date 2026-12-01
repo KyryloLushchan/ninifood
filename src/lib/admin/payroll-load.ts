@@ -1,8 +1,8 @@
 import { adminDb } from './client';
 import { clientKey, computeDayPay, parsePaySettings, type CourierDayPay, type PayRow, type PaySettings } from './courier-pay';
-import { parseTripSettings, tripForDate, type RouteOverride } from './trips';
+import { parseTripSettings, type RouteOverride } from './trips';
 
-const KEYS = ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min', 'courier_finish_lat', 'courier_finish_lng', 'courier_finish_radius_km', 'trip_nobox_portions', 'trip_box_threshold', 'courier_pay_per_address', 'courier_fuel_l100', 'courier_fuel_price', 'courier_pay_from', 'courier_lunch', 'courier_lunch_from'];
+const KEYS = ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min', 'courier_pay_per_address', 'courier_fuel_l100', 'courier_fuel_price', 'courier_pay_from', 'courier_lunch', 'courier_lunch_from'];
 
 export interface PayrollData {
   days: CourierDayPay[];
@@ -48,7 +48,7 @@ export async function loadPayrollRange(datesIn: string[]): Promise<PayrollData |
     const ov = (ovs ?? []).find((o) => o.date === date);
     const override: RouteOverride | null = ov ? { couriers: ov.couriers === 2 ? 2 : 1, assign: (ov.assign ?? {}) as RouteOverride['assign'] } : null;
     days.push(
-      ...computeDayPay(date, items, { lat: (r) => r.lat, lng: (r) => r.lng, address: (r) => r.address, qty: (r) => r.qty, taxi: (r) => r.taxi }, (r) => clientKey(r.telegram), { lat: klat, lng: klng }, override?.couriers ?? def, tripForDate(trip, date), override, pay, rows),
+      ...computeDayPay(date, items, { lat: (r) => r.lat, lng: (r) => r.lng, address: (r) => r.address, qty: (r) => r.qty, taxi: (r) => r.taxi }, (r) => clientKey(r.telegram), { lat: klat, lng: klng }, override?.couriers ?? def, trip, override, pay, rows),
     );
   }
   return { days, pay, rows };

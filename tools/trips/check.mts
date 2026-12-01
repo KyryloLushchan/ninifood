@@ -18,7 +18,7 @@ const ok = (c: boolean, msg: string) => { if (!c) { fails++; console.log('  ❌'
 const kk = `${K.lat.toFixed(6)},${K.lng.toFixed(6)}`;
 
 function check(items: It[], plan: DayPlan<It>, couriers: number) {
-  const total = items.filter((i) => i.lat != null).reduce((s, i) => s + i.qty, 0);
+  const total = items.filter((i) => i.lat != null).reduce((s, i) => s + i.qty, 0) - plan.taxi.reduce((s, i) => s + i.qty, 0); // зона FPT — такси, в рейсах нет
   let seen = 0;
   const ids: string[] = [];
   plan.couriers.forEach((cr: CourierTrips<It>) => cr.trips.forEach((t, ti) => {
@@ -26,7 +26,7 @@ function check(items: It[], plan: DayPlan<It>, couriers: number) {
     t.stops.forEach((s) => s.stop.items.forEach((x) => ids.push(x.id)));
     if (!plan.manual) ok(!t.overCapacity || t.stops.length === 1, `рейс ${ti + 1}: больше вместимости при нескольких точках`);
     const last = ti === cr.trips.length - 1;
-    ok(t.closed === !last, `рейс ${ti + 1}: closed=${t.closed}, последний — открытый, остальные замкнуты`);
+    ok(t.closed, `рейс ${ti + 1}: closed=${t.closed}, все рейсы (и последний) с возвратом на кухню`);
     const u = new URL(t.links[t.links.length - 1]).searchParams;
     ok(t.closed ? u.get('destination') === kk : u.get('destination') !== kk, `рейс ${ti + 1}: финиш ссылки`);
     ok(t.links.length === Math.ceil((t.stops.length + (t.closed ? 1 : 0)) / 9), `рейс ${ti + 1}: число ссылок`);

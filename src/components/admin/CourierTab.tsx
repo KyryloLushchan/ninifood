@@ -6,7 +6,7 @@ import { fmtMoney } from '@/lib/format';
 import { ruError } from '@/lib/admin/errors';
 import { adminDb } from '@/lib/admin/client';
 import type { LatLng } from '@/lib/admin/route';
-import { hhmm, parseTripSettings, planAssignment, tripForDate, planDay, stopKey, type CourierTrips, type RouteOverride } from '@/lib/admin/trips';
+import { hhmm, parseTripSettings, planAssignment, planDay, stopKey, type CourierTrips, type RouteOverride } from '@/lib/admin/trips';
 import { subLabel } from '@/lib/admin/sub-label';
 import { formatPhone, phoneHref } from '@/lib/phone';
 import { tgHref, tgLabel } from '@/lib/admin/telegram-link';
@@ -79,7 +79,7 @@ export function CourierTab() {
 
   // Кухня, число курьеров и параметры рейсов — из Настроек; переключатель ниже действует только на выбранную дату.
   const loadSettings = useCallback((initial: boolean) => {
-    adminDb.from('settings').select('key, value').in('key', ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min', 'courier_finish_lat', 'courier_finish_lng', 'courier_finish_radius_km', 'trip_nobox_portions', 'trip_box_threshold']).then(({ data }) => {
+    adminDb.from('settings').select('key, value').in('key', ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min']).then(({ data }) => {
       const c = Object.fromEntries((data ?? []).map((r) => [r.key, r.value]));
       setTrip(parseTripSettings(c));
       const lat = Number(c.kitchen_lat);
@@ -160,9 +160,9 @@ export function CourierTab() {
   const plan = useMemo(
     () =>
       kitchen && rows
-        ? planDay([...rows].sort((a, b) => a.orders.order_number.localeCompare(b.orders.order_number)), { lat: (r) => r.orders.lat, lng: (r) => r.orders.lng, address: (r) => r.orders.address, qty: (r) => r.qty, taxi: (r) => r.orders.taxi === true }, kitchen, couriers, tripForDate(trip, date), override)
+        ? planDay([...rows].sort((a, b) => a.orders.order_number.localeCompare(b.orders.order_number)), { lat: (r) => r.orders.lat, lng: (r) => r.orders.lng, address: (r) => r.orders.address, qty: (r) => r.qty, taxi: (r) => r.orders.taxi === true }, kitchen, couriers, trip, override)
         : null,
-    [rows, kitchen, couriers, trip, override, date],
+    [rows, kitchen, couriers, trip, override],
   );
 
   // Точки доставки — как «Адресов» в ночном отчёте: заказы на одной точке считаются одной остановкой.
@@ -211,7 +211,7 @@ export function CourierTab() {
     const lines = [`${title} на ${labelFull(date, 'ru')} — ${cr.trips.reduce((n, t) => n + t.stops.length, 0)} адр., ${sum(all)} порц., рейсов: ${cr.trips.length}, приборов: ${cutleryCount(all)}, ${km(cr.totalKm)}`, ''];
     let no = 0;
     cr.trips.forEach((t, ti) => {
-      lines.push(`РЕЙС ${ti + 1} — ${t.portions} порц. · ${km(t.km)} · ${hhmm(t.startMin)}–${hhmm(t.endMin)}${t.box ? (t.box === 'box' ? ' · С ЯЩИКОМ' : ' · БЕЗ ЯЩИКА') : ''}`, '');
+      lines.push(`РЕЙС ${ti + 1} — ${t.portions} порц. · ${km(t.km)} · ${hhmm(t.startMin)}–${hhmm(t.endMin)}`, '');
       t.stops.forEach((st) => {
         no++;
         st.stop.items.forEach((row, k) => lines.push(...rowText(row, st.stop.items.length > 1 ? `${no}.${k + 1}` : String(no), st.arriveMin)));
@@ -417,8 +417,8 @@ export function CourierTab() {
             {cr.trips.map((t, ti) => (
               <div key={ti} className="flex flex-col gap-3">
                 <div className={`rounded-md2 border px-4 py-2.5 ${t.overCapacity ? 'border-danger bg-danger-bg' : 'border-line bg-card'}`}>
-                  <div className="text-[16px] font-extrabold">🚚 Рейс {ti + 1} — {t.portions} порц. · {km(t.km)} · {hhmm(t.startMin)}–{hhmm(t.endMin)}{t.box ? (t.box === 'box' ? ' · 📦 с ящиком' : ' · 🎒 без ящика') : ''}</div>
-                  {t.overCapacity && <div className="text-sm font-extrabold text-danger">🔴 больше вместимости ({t.portions} из {t.box === 'nobox' ? (trip.noBoxPortions ?? 3) : trip.capacity})</div>}
+                  <div className="text-[16px] font-extrabold">🚚 Рейс {ti + 1} — {t.portions} порц. · {km(t.km)} · {hhmm(t.startMin)}–{hhmm(t.endMin)}</div>
+                  {t.overCapacity && <div className="text-sm font-extrabold text-danger">🔴 больше вместимости ({t.portions} из {trip.capacity})</div>}
                 </div>
                 {t.stops.map((ts) => {
                   no++;
@@ -444,7 +444,7 @@ export function CourierTab() {
                 <div className="flex flex-wrap gap-2">
                   {t.links.map((u, i) => (
                     <a key={u} href={u} target="_blank" rel="noreferrer" className="flex min-h-11 flex-1 items-center justify-center rounded-md2 border-2 border-accent px-4 text-[15px] font-extrabold text-accent hover:bg-accent-soft/60 hover:no-underline">
-                      🗺 Маршрут рейса {ti + 1}{t.links.length > 1 ? ` · часть ${i + 1}/${t.links.length}` : ''}{t.closed ? ' (с возвратом)' : t.toFinish ? ' · до 🏠 Финиш' : ''}
+                      🗺 Маршрут рейса {ti + 1}{t.links.length > 1 ? ` · часть ${i + 1}/${t.links.length}` : ''} (с возвратом)
                     </a>
                   ))}
                 </div>
