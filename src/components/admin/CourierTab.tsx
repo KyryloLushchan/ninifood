@@ -6,7 +6,7 @@ import { fmtMoney } from '@/lib/format';
 import { ruError } from '@/lib/admin/errors';
 import { adminDb } from '@/lib/admin/client';
 import type { LatLng } from '@/lib/admin/route';
-import { hhmm, parseTripSettings, planAssignment, planDay, stopKey, type CourierTrips, type RouteOverride } from '@/lib/admin/trips';
+import { hhmm, parseTripSettings, planAssignment, tripForDate, planDay, stopKey, type CourierTrips, type RouteOverride } from '@/lib/admin/trips';
 import { subLabel } from '@/lib/admin/sub-label';
 import { formatPhone, phoneHref } from '@/lib/phone';
 import { tgHref, tgLabel } from '@/lib/admin/telegram-link';
@@ -160,9 +160,9 @@ export function CourierTab() {
   const plan = useMemo(
     () =>
       kitchen && rows
-        ? planDay([...rows].sort((a, b) => a.orders.order_number.localeCompare(b.orders.order_number)), { lat: (r) => r.orders.lat, lng: (r) => r.orders.lng, address: (r) => r.orders.address, qty: (r) => r.qty, taxi: (r) => r.orders.taxi === true }, kitchen, couriers, trip, override)
+        ? planDay([...rows].sort((a, b) => a.orders.order_number.localeCompare(b.orders.order_number)), { lat: (r) => r.orders.lat, lng: (r) => r.orders.lng, address: (r) => r.orders.address, qty: (r) => r.qty, taxi: (r) => r.orders.taxi === true }, kitchen, couriers, tripForDate(trip, date), override)
         : null,
-    [rows, kitchen, couriers, trip, override],
+    [rows, kitchen, couriers, trip, override, date],
   );
 
   // Точки доставки — как «Адресов» в ночном отчёте: заказы на одной точке считаются одной остановкой.

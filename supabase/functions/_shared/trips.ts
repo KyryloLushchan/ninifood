@@ -23,9 +23,23 @@ export interface TripSettings {
   noBoxPortions?: number;
   /** Порог для ящика: порций в районе финиша БОЛЬШЕ этого числа — рейс «с ящиком» (до capacity порций, по пути можно добавлять точки). */
   boxThreshold?: number;
+  /** Новый маршрут (с NEW_ROUTE_FROM): все рейсы, включая последний, возвращаются на кухню (старт = финиш). */
+  closeLast?: boolean;
+  /** Зона «всегда такси» (FPT City): доставки с координатами внутри — в `taxi`, в рейсы и км не входят. */
+  taxiZone?: { lat: number; lng: number; radiusKm: number } | null;
 }
 
 export const DEFAULT_TRIP_SETTINGS: TripSettings = { capacity: 18, speedKmh: 25, stopMin: 4, roadFactor: 1.3, departMin: 13 * 60, deadlineMin: 16 * 60, gapMin: 10 };
+
+/** С этой даты: маршрут заканчивается на кухне (без «финиша у дома курьера», «ящика» и FPT-рейса), а доставки в зоне FPT City — всегда такси. Раньше — прежние правила (маршрут на 01.12 уже отправлен). */
+export const NEW_ROUTE_FROM = '2026-12-02';
+/** Зона FPT City: центр и радиус по прямой, км. */
+export const FPT_ZONE = { lat: 15.9824019, lng: 108.2603871, radiusKm: 3 };
+
+/** Настройки планировщика на конкретную дату (см. NEW_ROUTE_FROM). */
+export function tripForDate(st: TripSettings, date: string): TripSettings {
+  return date >= NEW_ROUTE_FROM ? { ...st, finish: null, closeLast: true, taxiZone: FPT_ZONE } : st;
+}
 
 const hm = (v: string | undefined, d: number) => {
   const m = /^(\d{1,2}):(\d{2})$/.exec((v ?? '').trim());
@@ -131,6 +145,9 @@ const hav = (a: LatLng, b: LatLng) => {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 };
+/** Точка с координатами внутри зоны (по прямой). Без координат — не в зоне. */
+const inZone = (lat: number | null | undefined, lng: number | null | undefined, z: { lat: number; lng: number; radiusKm: number }) =>
+  typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) && hav({ lat, lng }, z) <= z.radiusKm + 1e-9;
 
 /** Последний рейс (до финиша): порции в районе финиша → вместимость и «ящик». Нет точек в районе — обычная вместимость, ящик по числу порций. */
 function lastTripInfo<T>(c: Ctx<T>, stops: Stop<T>[], portions: number): { limit: number; box: 'box' | 'nobox' } {
@@ -333,7 +350,7 @@ function evaluate<T>(c: Ctx<T>, sectors: number[][], perms: number[][], fin: boo
     let km = 0;
     let kmAll = 0;
     perm.forEach((p, pi) => {
-      const tr = bestTour(c, sectors[p], closeAll || pi < perm.length - 1 ? 'closed' : fin ? 'finish' : 'open');
+      const tr = bestTour(c, sectors[p], closeAll || c.st.closeLast || pi < perm.length - 1 ? 'closed' : fin ? 'finish' : 'open');
       tr.order.forEach((i, k) => {
         const a = t + tr.arr[k];
         w += a * c.stops[i].portions;
@@ -402,7 +419,7 @@ function buildTrips<T>(c: Ctx<T>, sectors: number[][], perm: number[], candidate
   const trips: Trip<T>[] = [];
   let t = c.st.departMin;
   perm.forEach((p, pi) => {
-    const closed = closeAll || pi < perm.length - 1;
+    const closed = closeAll || !!c.st.closeLast || pi < perm.length - 1;
     const toFinish = !closed && fin && !!c.st.finish;
     const tr = bestTour(c, sectors[p], closed ? 'closed' : toFinish ? 'finish' : 'open');
     const ordered = tr.order.map((i) => c.stops[i]);
@@ -621,8 +638,10 @@ function planTwo<T>(c: Ctx<T>): CourierTrips<T>[] {
  * Есть применимое ручное распределение — оно; иначе авто. Доставки без координат — в noPoint; «Такси» (`Access.taxi`) — в taxi, в планирование не входят.
  */
 export function planDay<T>(all: T[], a: Access<T>, kitchen: LatLng, couriers: 1 | 2, st: TripSettings, override?: RouteOverride | null): DayPlan<T> {
-  const taxi = a.taxi ? all.filter((x) => a.taxi!(x)) : [];
-  const items = a.taxi ? all.filter((x) => !a.taxi!(x)) : all;
+  const z = st.taxiZone;
+  const isTaxi = (x: T) => a.taxi?.(x) === true || (!!z && inZone(a.lat(x), a.lng(x), z));
+  const taxi = all.filter(isTaxi);
+  const items = all.filter((x) => !isTaxi(x));
   const { stops, noPoint } = groupStops(items, a);
   if (!stops.length) return { couriers: [], noPoint, taxi, manual: false };
   const c = new Ctx(stops, kitchen, st);

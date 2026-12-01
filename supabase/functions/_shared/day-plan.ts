@@ -1,6 +1,6 @@
 // Данные и план дня для ночных сообщений (отчёт курьеру, порции кухне, маршрут в группу курьера): один источник, чтобы все три считали одно и то же.
 import type { ReportDelivery } from './courier-report.ts';
-import { parseTripSettings, type RouteOverride, type TripSettings } from './trips.ts';
+import { parseTripSettings, tripForDate, type RouteOverride, type TripSettings } from './trips.ts';
 import type { LatLng } from './route.ts';
 import { nickKey, noteBody, noteNick } from './dated-notes.ts';
 
@@ -33,7 +33,7 @@ export async function loadDayPlan(db: any, date: string, rows: any[], couriersOv
   const klng = Number(cfg.kitchen_lng);
   const kitchen = cfg.kitchen_lat && cfg.kitchen_lng && Number.isFinite(klat) && Number.isFinite(klng) ? { lat: klat, lng: klng } : null;
   const couriers: 1 | 2 = couriersOverride ?? (cfg.couriers_count === '2' ? 2 : 1);
-  const trip = parseTripSettings(cfg);
+  const trip = tripForDate(parseTripSettings(cfg), date);
   const { data: ov } = await db.from('route_overrides').select('couriers, assign').eq('date', date).maybeSingle();
   const override: RouteOverride | null = ov ? { couriers: ov.couriers === 2 ? 2 : 1, assign: ov.assign ?? {} } : null;
   // Датированные заметки кухне с @ником клиента → строка «📝 …» в его точке (отчёт Orders и маршрут курьера)
