@@ -75,11 +75,12 @@ Deno.serve(async (req) => {
   // Свои группы — Orders, NiniFood Ops, Courier, Renewals (id из секретов).
   const ours = new Set(['ORDERS_CHAT_ID', 'KITCHEN_CHAT_ID', 'COURIER_CHAT_ID', 'RENEWALS_CHAT_ID'].map((k) => Deno.env.get(k) ?? '').filter(Boolean));
   const chat = update.message?.chat ?? update.edited_message?.chat ?? update.callback_query?.message?.chat ?? update.my_chat_member?.chat ?? update.channel_post?.chat ?? null;
-  if (chat) {
-    if (chat.type === 'private') {
-      await handlePrivateStart(update.message);
-      return ok();
-    }
+  if (chat?.type === 'private') {
+    await handlePrivateStart(update.message);
+    // личка игнорируется, кроме теста точек курьера у админа: нажатия кнопок маршрута и ответ на вопрос про комментарий (дальше проверяется, что точка тестовая и чат тот же)
+    const courierTest = (update.callback_query && /^(d|u|a|h|s|k|n|m):\d+/.test(update.callback_query.data ?? '')) || !!update.message?.reply_to_message;
+    if (!courierTest) return ok();
+  } else if (chat) {
     if (!ours.has(String(chat.id))) {
       // Наша группа стала супергруппой (новый chat_id): запоминаем новый id в settings.extra_chat_ids (чтобы не выйти из своей группы) и просим обновить секрет.
       const from = String(update.message?.migrate_from_chat_id ?? '');
@@ -131,7 +132,9 @@ Deno.serve(async (req) => {
     const viToast = (await loadCL(db)).lang === 'vi'; // всплывающие ответы курьеру — на его языке
     const uid = String(cb.from?.id);
     const rowId = Number(cm[2]);
-    if (String(cb.message?.chat?.id ?? '') !== (Deno.env.get('COURIER_CHAT_ID') ?? '')) {
+    const { data: trow } = await db.from('courier_route_msgs').select('is_test, chat_id').eq('id', rowId).maybeSingle();
+    const testDm = trow?.is_test === true && String(trow.chat_id) === String(cb.message?.chat?.id ?? '') && cb.message?.chat?.type === 'private'; // тест в личке админа
+    if (!testDm && String(cb.message?.chat?.id ?? '') !== (Deno.env.get('COURIER_CHAT_ID') ?? '')) {
       await answer(viToast ? VI.toast.badButton : 'Некорректная кнопка'); // кнопки маршрута работают только в группе курьера
       return ok();
     }

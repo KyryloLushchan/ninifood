@@ -195,7 +195,7 @@ export function buildRoutePlan(date: string, plan: DayPlan<ReportDelivery>, cour
   return { header, trips, noPoint, taxi };
 }
 
-const doneText = (title: string, at: string, cl: CL = 'ru') => `${title.split('\n').slice(0, cl === 'vi' ? 2 : 1).join('\n')}\n${cl === 'vi' ? VI.doneBy(at) : `✅ Доставлено курьером · ${at}`}`;
+const doneText = (title: string, at: string, cl: CL = 'ru') => `${title.split('\n').slice(0, (cl === 'vi' ? 2 : 1) + (title.startsWith('🧪') ? 1 : 0)).join('\n')}\n${cl === 'vi' ? VI.doneBy(at) : `✅ Доставлено курьером · ${at}`}`;
 
 /** Режим кнопок «клиенту»: url — открывает чат клиента с готовым текстом; copy — запасной (если Telegram не принял URL-кнопку): текст приходит ответом, его копируют. */
 type KMode = 'url' | 'copy';
@@ -270,13 +270,13 @@ interface Row {
   date?: string;
 }
 
-const plainDelivery = async (db: any, date: string) => {
+const plainDelivery = async (db: any, date: string, forceCl?: CL) => {
   const day = await loadDayRows(db, date);
   if (day.error) throw new Error(day.error);
   const p = await loadDayPlan(db, date, day.rows);
   if (!p.kitchen) return null;
   const plan = planDay(p.deliveries, { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty, taxi: (d) => d.taxi === true }, p.kitchen, p.couriers, p.trip, p.override);
-  return buildRoutePlan(date, plan, p.couriers, await clOf(db, date));
+  return buildRoutePlan(date, plan, p.couriers, forceCl ?? (await clOf(db, date)));
 };
 
 /** Тексты маршрута дня (шапка, рейсы, точки) без отправки и записи в БД — проверка (action «preview»). null — нет координат кухни. */
@@ -597,9 +597,12 @@ export async function startNote(db: any, rowId: number, from: { id: number; firs
  */
 export async function applyNote(db: any, msg: any): Promise<boolean> {
   const chatEnv = Deno.env.get('COURIER_CHAT_ID') ?? '';
-  if (!chatEnv || String(msg.chat?.id) !== chatEnv || !msg.reply_to_message?.message_id) return false;
+  if (!msg.reply_to_message?.message_id) return false;
   const { data: row } = await db.from('courier_route_msgs').select('*').eq('note_prompt_id', msg.reply_to_message.message_id).maybeSingle();
   if (!row || row.status !== 'active') return false;
+  // комментарии принимаются в группе курьера и в личном чате админа у тестовых точек (is_test: day_ids пусты, реальные заказы не затрагиваются)
+  const testDm = row.is_test === true && String(row.chat_id) === String(msg.chat?.id);
+  if (!testDm && (!chatEnv || String(msg.chat?.id) !== chatEnv)) return false;
   const raw = typeof msg.text === 'string' ? msg.text.trim() : '';
   if (!raw) return false;
   const note: string | null = raw === '-' ? null : raw.slice(0, 500);
@@ -662,6 +665,61 @@ export async function sendTestPoints(db: any, nick: string): Promise<{ ids: numb
   await insert('stop', `${note('1.')} · @${nick} · NF-TEST1\n📍 Test Street 1, Đà Nẵng (тест)\n🏨 Test Hotel · 💬 тестовый комментарий клиента\n📞 +84 90 000 00 01\n🍽 2 порции · 🍴 приборы: да\n💵 Взять наличными: <b>190 000 ₫</b>\n🕒 ≈ 13:25`, 'ru', true, '1');
   await insert('stop', `${note('2.')} · @${nick} · NF-TEST2\n📍 Test Street 2, Đà Nẵng (тест)\n📞 +84 90 000 00 02\n🍽 1 порция\n✅ Оплачено\n🕒 ≈ 13:40`, 'vi', true, '2');
   return { ids };
+}
+
+/**
+ * ТЕСТ нового вида точек в ЛИЧНОМ чате админа (не в группе): все сообщения маршрута на дату (вьетнамский), сверху «🧪 TEST». Строки is_test = true, day_ids пусты:
+ * «Đã giao» отмечает только тестовую строку, комментарий не уходит в заказ, «Đã đến nơi» просто открывает чат клиента с текстом. Сверка/публикация маршрута тестовые строки не видят.
+ * Чат админа находим по username среди ADMIN_TG_IDS (бот не может писать тому, кто его не запускал).
+ */
+export async function sendTestDm(db: any, date: string, username: string): Promise<{ ok: boolean; code?: string; sent?: number }> {
+  const ids = (Deno.env.get('ADMIN_TG_IDS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  let chatId: number | null = null;
+  for (const id of ids) {
+    const r: any = await tg('getChat', { chat_id: id });
+    if (r.ok && String(r.result?.username ?? '').toLowerCase() === username.toLowerCase()) chatId = Number(id);
+  }
+  if (!chatId || String(chatId) === (Deno.env.get('COURIER_CHAT_ID') ?? '')) return { ok: false, code: 'admin_chat_not_found' };
+  const rp = await plainDelivery(db, date, 'vi');
+  if (!rp) return { ok: false, code: 'kitchen_missing' };
+  await cleanupTestDm(db);
+  const chat = String(chatId);
+  let sent = 0;
+  const put = async (kind: Row['kind'], text: string, extra: { trip_no?: number; label?: string; nick?: string | null; lang?: string; keyboard?: boolean }) => {
+    const shown = `🧪 <b>TEST</b>\n${text}`;
+    const id = await insertRow(db, { date, kind, trip_no: extra.trip_no ?? null, label: extra.label ?? null, text: shown, day_ids: [], status: 'active', chat_id: chatId, lang: extra.lang ?? null, nick: extra.nick ?? null, is_test: true });
+    const r = await send(chat, 'sendMessage', { text: shown, parse_mode: 'HTML', disable_web_page_preview: true, ...(extra.keyboard ? { reply_markup: rowKeyboard({ id, nick: extra.nick ?? null, lang: extra.lang ?? null, marked_at: null }, 'url', 'vi') } : {}) });
+    if (!r.ok) throw new Error(`send failed: ${r.description}`);
+    await db.from('courier_route_msgs').update({ message_id: r.result.message_id }).eq('id', id);
+    sent++;
+    await sleep(pace());
+  };
+  await put('day', rp.header, {});
+  for (const t of rp.trips) {
+    await put('trip', t.text, { trip_no: t.no });
+    for (const s of t.stops) await put('stop', s.title, { trip_no: t.no, label: s.label, nick: s.nick, lang: s.lang, keyboard: true });
+  }
+  for (const s of rp.noPoint) await put('stop', s.title, { label: s.label, nick: s.nick, lang: s.lang, keyboard: true });
+  for (const s of rp.taxi) await put('stop', s.title, { label: s.label, nick: s.nick, lang: s.lang });
+  return { ok: true, sent };
+}
+
+/** Удалить тестовые сообщения из личного чата админа (строки is_test вне группы курьера) и их записи. */
+export async function cleanupTestDm(db: any): Promise<{ rows: number; messages: number }> {
+  const group = Number(Deno.env.get('COURIER_CHAT_ID') ?? '0');
+  const { data } = await db.from('courier_route_msgs').select('*').eq('is_test', true);
+  const rows = ((data ?? []) as Row[]).filter((r) => Number(r.chat_id) !== group);
+  let messages = 0;
+  for (const r of rows) {
+    const ids = [...new Set([r.message_id, r.note_prompt_id, ...(r.extra_msg_ids ?? [])].filter((x): x is number => !!x))];
+    for (const id of ids) {
+      const res: any = await tg('deleteMessage', { chat_id: String(r.chat_id), message_id: id });
+      if (res.ok) messages++;
+    }
+    await db.from('courier_button_log').delete().eq('row_id', r.id);
+    await db.from('courier_route_msgs').delete().eq('id', r.id);
+  }
+  return { rows: rows.length, messages };
 }
 
 /** Удалить тестовые сообщения из группы и тестовые записи (точки, их служебные сообщения, журнал нажатий). */

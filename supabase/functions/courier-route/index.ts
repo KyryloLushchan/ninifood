@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsFor } from '../_shared/cors.ts';
-import { previewRoute, publishRoute, purgeObsolete, refreshKeyboards, syncRoute } from '../_shared/courier-route.ts';
+import { cleanupTestDm, previewRoute, publishRoute, purgeObsolete, refreshKeyboards, sendTestDm, syncRoute } from '../_shared/courier-route.ts';
 import { addDays, isSunday, todayISO } from '../_shared/dates.ts';
 import { safeEqual } from '../_shared/security.ts';
 import { esc, tg } from '../_shared/telegram.ts';
@@ -28,11 +28,13 @@ Deno.serve(async (req) => {
   }
   if (!allowed) return json({ ok: false, code: 'forbidden' }, 403);
 
-  let action: 'sync' | 'publish' | 'republish' | 'refresh' | 'purge' | 'preview' = 'sync';
+  let action: 'sync' | 'publish' | 'republish' | 'refresh' | 'purge' | 'preview' | 'test_dm' | 'test_dm_clear' = 'sync';
+  let username = '';
   let date = todayISO();
   try {
     const b = await req.json();
-    if (b?.action === 'publish' || b?.action === 'republish' || b?.action === 'sync' || b?.action === 'refresh' || b?.action === 'purge' || b?.action === 'preview') action = b.action;
+    if (b?.action === 'publish' || b?.action === 'republish' || b?.action === 'sync' || b?.action === 'refresh' || b?.action === 'purge' || b?.action === 'preview' || b?.action === 'test_dm' || b?.action === 'test_dm_clear') action = b.action;
+    if (typeof b?.username === 'string') username = b.username.replace(/^@/, '').slice(0, 64);
     if (typeof b?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date)) date = b.date;
   } catch { /* по умолчанию — сверка на сегодня */ }
   if (action !== 'refresh' && action !== 'purge' && isSunday(date)) return json({ ok: true, skipped: 'sunday' });
@@ -43,6 +45,8 @@ Deno.serve(async (req) => {
   };
   try {
     if (action === 'preview') return json({ ok: true, date, preview: await previewRoute(db, date) }); // только тексты, без отправки и записи
+    if (action === 'test_dm') return json(await sendTestDm(db, date, username)); // тест в личном чате админа (не в группе)
+    if (action === 'test_dm_clear') return json({ ok: true, ...(await cleanupTestDm(db)) });
     if (action === 'sync') return json(await syncRoute(db, date));
     if (action === 'purge') return json({ ok: true, ...(await purgeObsolete(db, [date])) }); // удалить из группы все «❌ Неактуально» за дату
     if (action === 'refresh') return json({ ok: true, ...(await refreshKeyboards(db, [date, addDays(date, 1)])) }); // кнопки опубликованных точек на дату и следующий день
