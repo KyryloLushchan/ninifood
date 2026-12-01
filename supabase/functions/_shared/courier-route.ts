@@ -109,7 +109,7 @@ function stopBodyVi(d: ReportDelivery): { head: string; headShown: string; body:
   if (extra.length) lines.push(extra.join(' · '));
   if (d.phone) lines.push(`📞 ${esc(phoneText(d.phone))}`);
   if (!nickOf(d.telegram)) lines.push(`⚠️ ${VI.noTelegram}`);
-  if (d.cutlery) lines.push(`🟡 <b>${VI.cutlery(d.qty)}</b>`); // приборы: по одному набору на порцию
+  if (d.cutlery) lines.push(`🟡 <b>${VI.cutlery(d.cutleryCount ?? 1)}</b>`); // приборы только если клиент выбрал; N — число заказов точки с приборами (как «🍴 Приборов» у кухни)
   for (const n of d.kitchenNotes ?? []) lines.push(`📝 ${esc(n)}`);
   lines.push(due ? `🛑 <b>${VI.cash(money(due))}</b>${d.cashSince ? VI.unpaidSince(`${d.cashSince.slice(8, 10)}.${d.cashSince.slice(5, 7)}`) : ''}` : `✅ ${VI.paid}`);
   return { head: ru.head, headShown: ru.headShown, body: lines.join('\n'), sigBody: ru.sigBody, first: `<b>${VI.portions(d.qty)}</b>` };

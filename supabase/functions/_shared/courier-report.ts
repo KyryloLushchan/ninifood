@@ -18,6 +18,8 @@ export interface ReportDelivery {
   total: number;
   qty: number; // порции за этот день (order_days.qty)
   cutlery?: boolean; // нужны одноразовые приборы
+  /** Объединённая запись: сколько заказов точки с приборами (то же число, что идёт в «🍴 Приборов» у кухни; один заказ — 1). */
+  cutleryCount?: number;
   /** Для подписки: сколько всего дней в заказе и номер этого дня; для разового — null. */
   sub: { total: number; dayNo: number } | null;
   firstDay: boolean; // первый день доставки заказа — наличные берём только в него
@@ -85,6 +87,7 @@ export function mergeSameClient(items: ReportDelivery[]): ReportDelivery[] {
       order_number: g.map((d) => d.order_number).join(' + '),
       qty: g.reduce((n, d) => n + d.qty, 0),
       cutlery: g.some((d) => d.cutlery),
+      cutleryCount: g.filter((d) => d.cutlery).length,
       status: g.some((d) => d.status === 'new') ? ('new' as const) : g.every((d) => d.status === 'delivered') ? ('delivered' as const) : ('confirmed' as const),
       hotel: hotels.length ? hotels.join(' / ') : null,
       comment: comments.length ? comments.join(' / ') : null,
