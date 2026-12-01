@@ -19,6 +19,13 @@ const KITCHEN = [
 ] as const;
 /** Telegram user id курьера и админов, которым разрешена кнопка «Доставлено» в группе курьера (через запятую; свой id можно узнать у @userinfobot). */
 const COURIER_IDS_KEY = 'courier_tg_ids';
+/** Кнопки клиенту в группе курьера: по умолчанию включена только «Курьер на месте». */
+const BTN_FLAGS = [
+  { key: 'courier_btn_here', label: 'Курьер на месте', def: true },
+  { key: 'courier_btn_arrived', label: 'Заказ прибыл', def: false },
+  { key: 'courier_btn_eta', label: 'Через сколько буду', def: false },
+] as const;
+const btnOn = (v: Record<string, string>, b: (typeof BTN_FLAGS)[number]) => (v[b.key] === undefined || v[b.key] === '' ? b.def : v[b.key] === '1');
 
 const TRIPS = [
   { key: 'trip_capacity', label: 'Порций за рейс (обычные рейсы и последний «с ящиком»)', kind: 'int', min: 1, max: 50 },
@@ -84,6 +91,7 @@ export function SettingsTab() {
       ...KITCHEN.map((f) => ({ key: f.key, value: values[f.key].trim(), is_public: false })),
       { key: 'couriers_count', value: values.couriers_count === '2' ? '2' : '1', is_public: false },
       { key: 'courier_lang', value: values.courier_lang === 'vi' ? 'vi' : 'ru', is_public: false },
+      ...BTN_FLAGS.map((b) => ({ key: b.key, value: btnOn(values, b) ? '1' : '0', is_public: false })),
       { key: COURIER_IDS_KEY, value: ids.join(','), is_public: false },
       { key: 'extra_portions', value: String(Math.min(50, Number((values.extra_portions ?? '2') || 0))), is_public: false },
     ];
@@ -247,6 +255,7 @@ export function SettingsTab() {
           {KITCHEN.map((f) => row(f.label, values[f.key]))}
           {row('Курьеров по умолчанию', values.couriers_count)}
           {row('Язык курьера', values.courier_lang === 'vi' ? 'VI (Tiếng Việt)' : 'RU')}
+          {row('Кнопки клиенту', BTN_FLAGS.filter((b) => btnOn(values, b)).map((b) => b.label).join(', ') || 'нет')}
           {row('Курьер: Telegram id', values[COURIER_IDS_KEY] || '—')}
           {row('Доп. порции в день (кухня)', values.extra_portions ?? '2')}
         </Card>
@@ -362,6 +371,17 @@ export function SettingsTab() {
               <Btn key={l} kind={(values.courier_lang === 'vi' ? 'vi' : 'ru') === l ? 'primary' : 'ghost'} onClick={() => setValues({ ...values, courier_lang: l })}>
                 {l.toUpperCase()}
               </Btn>
+            ))}
+          </div>
+        </div>
+        <div>
+          <Label>Кнопки клиенту в сообщении точки (кроме «Доставлено» и «Комментарий»)</Label>
+          <div className="flex flex-col gap-2">
+            {BTN_FLAGS.map((b) => (
+              <label key={b.key} className="flex items-center gap-3 text-sm font-bold">
+                <input type="checkbox" className="h-5 w-5" checked={btnOn(values, b)} onChange={(e) => setValues({ ...values, [b.key]: e.target.checked ? '1' : '0' })} />
+                {b.label}
+              </label>
             ))}
           </div>
         </div>

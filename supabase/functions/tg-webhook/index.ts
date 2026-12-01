@@ -126,7 +126,7 @@ Deno.serve(async (req) => {
   }
 
   // Кнопки маршрута в группе курьера (d/u — доставлено/отмена, a/s — запасной режим «Заказ прибыл»/«Через сколько буду», n — комментарий): по Telegram id; пишут только отметки курьера, статус заказа не меняют.
-  const cm = /^(d|u|a|s|k|n|m):(\d+)(?::(\d+))?$/.exec(cb.data ?? '');
+  const cm = /^(d|u|a|h|s|k|n|m):(\d+)(?::(\d+))?$/.exec(cb.data ?? '');
   if (cm) {
     const viToast = (await loadCL(db)).lang === 'vi'; // всплывающие ответы курьеру — на его языке
     const uid = String(cb.from?.id);

@@ -8,7 +8,24 @@ export interface CLCfg {
   lang: CL;
   from: string;
 }
-export const CL_KEYS = ['courier_lang', 'courier_lang_from'];
+/** Кнопки клиенту в сообщении точки (Настройки → «Курьеры»): «Курьер на месте», «Заказ прибыл», «Через сколько буду». Код всех трёх сохранён, показываются включённые. */
+export interface CBtns {
+  here: boolean;
+  arrived: boolean;
+  eta: boolean;
+}
+export const DEFAULT_BTNS: CBtns = { here: true, arrived: false, eta: false };
+export const BTN_KEYS = ['courier_btn_here', 'courier_btn_arrived', 'courier_btn_eta'];
+export const parseBtns = (s: Record<string, string | undefined>): CBtns => ({
+  here: s.courier_btn_here === undefined || s.courier_btn_here === '' ? DEFAULT_BTNS.here : s.courier_btn_here === '1',
+  arrived: s.courier_btn_arrived === undefined || s.courier_btn_arrived === '' ? DEFAULT_BTNS.arrived : s.courier_btn_arrived === '1',
+  eta: s.courier_btn_eta === undefined || s.courier_btn_eta === '' ? DEFAULT_BTNS.eta : s.courier_btn_eta === '1',
+});
+/** Текущий набор кнопок: выставляется при загрузке настроек языка (`loadCL`), которую вызывает каждая точка входа маршрута перед построением клавиатур. */
+let BTNS: CBtns = DEFAULT_BTNS;
+export const getBtns = () => BTNS;
+
+export const CL_KEYS = ['courier_lang', 'courier_lang_from', ...BTN_KEYS];
 export const DEFAULT_CL_FROM = '2026-12-02';
 
 export const parseCL = (s: Record<string, string | undefined>): CLCfg => ({
@@ -19,7 +36,9 @@ export const parseCL = (s: Record<string, string | undefined>): CLCfg => ({
 export const clFor = (cfg: CLCfg, date?: string | null): CL => (cfg.lang === 'vi' && !!date && date >= cfg.from ? 'vi' : 'ru');
 export async function loadCL(db: any): Promise<CLCfg> {
   const { data } = await db.from('settings').select('key, value').in('key', CL_KEYS);
-  return parseCL(Object.fromEntries((data ?? []).map((r: any) => [r.key, r.value])));
+  const map = Object.fromEntries((data ?? []).map((r: any) => [r.key, r.value]));
+  BTNS = parseBtns(map);
+  return parseCL(map);
 }
 export const clOf = async (db: any, date?: string | null): Promise<CL> => clFor(await loadCL(db), date);
 
@@ -58,6 +77,7 @@ export const VI = {
     done: '✅ Đã giao',
     undo: '↩️ Hủy',
     note: '📝 Ghi chú',
+    here: '📍 Đã đến nơi',
     arrived: '💬 Đơn hàng đã đến',
     eta: '⏱ Sẽ đến sau … phút',
     min: (n: number) => `${n} phút`,

@@ -6,7 +6,7 @@ import { cashDue, handle, hrefAmp, kmText, mergeSameClient, taxiLine, paidLine, 
 import { loadDayPlan, loadDayRows } from './day-plan.ts';
 import { mapUrl, money, phoneText } from './order-text.ts';
 import { labelRu } from './dates.ts';
-import { ETA_CHOICES, VI, clFor, clOf, labelVi, loadCL, type CL } from './courier-i18n.ts';
+import { ETA_CHOICES, VI, clFor, clOf, getBtns, labelVi, loadCL, type CL } from './courier-i18n.ts';
 import { hhmm, planDay, type DayPlan } from './trips.ts';
 import { esc, tg } from './telegram.ts';
 
@@ -67,6 +67,13 @@ const ARRIVED_FULL: Record<L, string> = {
   en: 'Good afternoon! 👋 Your order has arrived 🛵🍲 NiniFood wishes you a delicious meal! 😋💛',
 };
 /** «Через сколько буду»: число минут стоит перед словом «мин/хв/min» (курьер выбирает минуты кнопкой). */
+const HERE_TXT: Record<L, string> = {
+  ru: 'Курьер NiniFood на месте 🛵 Выходите, пожалуйста!',
+  ua: "Кур'єр NiniFood на місці 🛵 Виходьте, будь ласка!",
+  en: 'Your NiniFood courier is here 🛵 Please come out!',
+};
+/** «Курьер на месте» — текст клиенту на языке заказа. */
+export const hereText = (lang: string | null | undefined) => HERE_TXT[ln(lang)];
 export const etaText = (lang: string | null | undefined, minutes: number) => ETA_TXT[ln(lang)](minutes);
 export const arrivedText = (lang: string | null | undefined) => ARRIVED_FULL[ln(lang)];
 /** Ссылка в личный чат с клиентом с готовым текстом в поле ввода (документированный формат t.me/<username>?text=…). */
@@ -205,9 +212,13 @@ export function rowKeyboard(r: KRow, mode: KMode = 'url', cl: CL = 'ru') {
   const first: any[] = [{ text: B ? B.done : '✅ Доставлено', callback_data: `d:${r.id}` }];
   const rows: any[][] = [first];
   if (r.nick) {
-    const arrived = B ? B.arrived : '💬 Заказ прибыл';
-    first.push(mode === 'url' ? { text: arrived, url: chatUrl(r.nick, arrivedText(r.lang)) } : { text: arrived, callback_data: `a:${r.id}` });
-    rows.push([{ text: B ? B.eta : '⏱ Через сколько буду', callback_data: `s:${r.id}` }]); // открывает выбор минут (число должно стоять перед «мин/хв/min»)
+    const b = getBtns(); // какие кнопки клиенту включены (Настройки → «Курьеры»); отключённые не показываются, код сохранён
+    const link = (text: string, msg: string, cb: string) => (mode === 'url' ? { text, url: chatUrl(r.nick!, msg) } : { text, callback_data: cb });
+    if (b.here) first.push(link(B ? B.here : '📍 Курьер на месте', hereText(r.lang), `h:${r.id}`));
+    const extra: any[] = [];
+    if (b.arrived) extra.push(link(B ? B.arrived : '💬 Заказ прибыл', arrivedText(r.lang), `a:${r.id}`));
+    if (b.eta) extra.push({ text: B ? B.eta : '⏱ Через сколько буду', callback_data: `s:${r.id}` }); // открывает выбор минут (число должно стоять перед «мин/хв/min»)
+    if (extra.length) rows.push(extra);
   }
   rows.push(noteRow);
   return { inline_keyboard: rows };
@@ -533,9 +544,9 @@ export async function courierButton(db: any, action: string, rowId: number, by: 
   const markup = (reply_markup: unknown): ButtonEdit => ({ method: 'editMessageReplyMarkup', params: { chat_id, message_id, reply_markup } });
   if (action === 's') return { ok: true, edits: [markup(etaKeyboard(row, mode, cl))] }; // выбор минут
   if (action === 'k') return { ok: true, edits: [markup(rowKeyboard(row, mode, cl))] }; // назад к основным кнопкам
-  if (action === 'a' || action === 'm') {
+  if (action === 'a' || action === 'h' || action === 'm') {
     if (action === 'm' && !(ETA_CHOICES as number[]).includes(Number(minutes))) return { ok: false, toast: T('Некорректная кнопка', VI.toast.badButton) };
-    const text = action === 'm' ? etaText(row.lang, Number(minutes)) : arrivedText(row.lang);
+    const text = action === 'm' ? etaText(row.lang, Number(minutes)) : action === 'h' ? hereText(row.lang) : arrivedText(row.lang);
     return { ok: true, toast: T('Текст ниже — скопируйте и отправьте клиенту', VI.toast.copy), edits: [{ method: 'sendMessage', params: { chat_id, text: `Клиенту @${esc(row.nick)}:\n<code>${esc(text)}</code>`, reply_to_message_id: message_id, allow_sending_without_reply: true } }] };
   }
   return { ok: false, toast: T('Некорректная кнопка', VI.toast.badButton) };

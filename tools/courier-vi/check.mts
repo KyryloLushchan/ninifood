@@ -1,7 +1,7 @@
 // Сообщения курьера на вьетнамском (courier_lang = vi) и русская версия без изменений; тексты клиенту — на языке клиента.
 //   deno run -A tools/courier-vi/check.mts
-import { buildRoutePlan, etaKeyboard, rowKeyboard, etaText, arrivedText } from '../../supabase/functions/_shared/courier-route.ts';
-import { clFor, parseCL } from '../../supabase/functions/_shared/courier-i18n.ts';
+import { buildRoutePlan, etaKeyboard, hereText, rowKeyboard, etaText, arrivedText } from '../../supabase/functions/_shared/courier-route.ts';
+import { clFor, loadCL, parseBtns, parseCL } from '../../supabase/functions/_shared/courier-i18n.ts';
 import { DEFAULT_TRIP_SETTINGS as ST, planDay } from '../../supabase/functions/_shared/trips.ts';
 import type { ReportDelivery } from '../../supabase/functions/_shared/courier-report.ts';
 
@@ -36,7 +36,7 @@ ok(two.trips[0].stops[0].title.includes('Dụng cụ ăn: 2'), 'объединё
 ok(!/[А-Яа-яЁё]/.test(stop1.title.replace('2 куриных супа', '')), 'в точке нет русского (кроме текста заметки кухни)');
 ok(!/[А-Яа-яЁё]/.test(vi.header + vi.trips[0].text + vi.taxi[0].title), 'шапка/рейс/такси без русского');
 const flat = (k: any) => k.inline_keyboard.flat().map((b: any) => b.text);
-ok(flat(kb).join('|') === '✅ Đã giao|💬 Đơn hàng đã đến|⏱ Sẽ đến sau … phút|📝 Ghi chú', 'кнопки на вьетнамском');
+ok(flat(kb).join('|') === '✅ Đã giao|📍 Đã đến nơi|📝 Ghi chú', 'по умолчанию клиенту одна кнопка «Đã đến nơi»');
 ok(!/[А-Яа-яЁё]/.test(flat(etaKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: null }, 'url', 'vi')).join('')), 'выбор минут на вьетнамском');
 ok(flat(rowKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: '2026-12-02' }, 'url', 'vi')).join('|') === '↩️ Hủy|📝 Ghi chú', 'после «Đã giao»: Hủy / Ghi chú');
 // клиентские тексты — на языке клиента, число минут перед словом
@@ -51,10 +51,25 @@ ok(etaText('ua', 45).includes('через 45 хв'), 'etaText(…, 45)');
 const ruStop = ru.trips[0].stops.find((s) => s.title.includes('NF-1144'))!;
 ok(ruStop.title.includes('🍽 2 порции · 🍴 приборы: да') && ruStop.title.includes('💵 Взять наличными: <b>360 000 ₫</b>') && ruStop.title.startsWith('<b>'), 'RU: прежний вид точки');
 ok(ruStop.body === stop1.body, 'подпись точки не зависит от языка (смена языка не «меняет» точку)');
-ok(flat(rowKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: null }, 'url', 'ru')).join('|') === '✅ Доставлено|💬 Заказ прибыл|⏱ Через сколько буду|📝 Комментарий', 'RU: прежние кнопки');
+ok(flat(rowKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: null }, 'url', 'ru')).join('|') === '✅ Доставлено|📍 Курьер на месте|📝 Комментарий', 'RU: то же — одна кнопка «Курьер на месте»');
 ok(ru.header.startsWith('🚚 <b>Маршрут на Ср 02.12</b>'), 'RU: прежняя шапка');
 // переключатель
 const cfg = parseCL({ courier_lang: 'vi', courier_lang_from: '2026-12-02' });
 ok(clFor(cfg, '2026-12-01') === 'ru' && clFor(cfg, '2026-12-02') === 'vi' && clFor(parseCL({ courier_lang: 'ru' }), '2026-12-05') === 'ru' && clFor(parseCL({}), '2026-12-05') === 'ru', 'язык по настройке и дате');
+// текст «Курьер на месте» на языке заказа; кнопка — ссылка в чат клиента
+const hereUrl = (lang: string) => decodeURIComponent(new URL(rowKeyboard({ id: 1, nick: 'x_client', lang, marked_at: null }, 'url', 'vi').inline_keyboard[0][1].url!).searchParams.get('text')!);
+ok(hereUrl('ru') === 'Курьер NiniFood на месте 🛵 Выходите, пожалуйста!', 'RU: «Курьер NiniFood на месте…»');
+ok(hereUrl('ua') === "Кур'єр NiniFood на місці 🛵 Виходьте, будь ласка!", 'UA');
+ok(hereUrl('en') === 'Your NiniFood courier is here 🛵 Please come out!', 'EN');
+ok(hereText('vi') === hereText('en'), 'vi-клиент → EN');
+// галочки: включить все три / выключить все
+const fake = (m: Record<string, string>) => ({ from: () => ({ select: () => ({ in: async () => ({ data: Object.entries(m).map(([key, value]) => ({ key, value })) }) }) }) });
+await loadCL(fake({ courier_btn_here: '1', courier_btn_arrived: '1', courier_btn_eta: '1' }));
+ok(flat(rowKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: null }, 'url', 'vi')).join('|') === '✅ Đã giao|📍 Đã đến nơi|💬 Đơn hàng đã đến|⏱ Sẽ đến sau … phút|📝 Ghi chú', 'все три кнопки включены');
+await loadCL(fake({ courier_btn_here: '0', courier_btn_arrived: '0', courier_btn_eta: '0' }));
+ok(flat(rowKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: null }, 'url', 'vi')).join('|') === '✅ Đã giao|📝 Ghi chú', 'все три выключены');
+await loadCL(fake({}));
+ok(JSON.stringify(parseBtns({})) === '{"here":true,"arrived":false,"eta":false}', 'по умолчанию: только «на месте»');
+ok(flat(rowKeyboard({ id: 5, nick: null, lang: 'ua', marked_at: null }, 'url', 'vi')).join('|') === '✅ Đã giao|📝 Ghi chú', 'нет ника — клиентских кнопок нет');
 console.log(bad ? `❌ провалено: ${bad}` : '✅ все проверки языка курьера пройдены');
 if (bad) Deno.exit(1);
