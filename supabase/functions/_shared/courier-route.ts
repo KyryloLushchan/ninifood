@@ -6,6 +6,7 @@ import { cashDue, handle, hrefAmp, kmText, mergeSameClient, taxiLine, paidLine, 
 import { loadDayPlan, loadDayRows } from './day-plan.ts';
 import { mapUrl, money, phoneText } from './order-text.ts';
 import { labelRu } from './dates.ts';
+import { ETA_CHOICES, VI, clFor, clOf, labelVi, loadCL, type CL } from './courier-i18n.ts';
 import { hhmm, planDay, type DayPlan } from './trips.ts';
 import { esc, tg } from './telegram.ts';
 
@@ -55,17 +56,18 @@ const ln = (l?: string | null): L => (l === 'ua' || l === 'en' ? l : l === 'vi' 
  * Тексты клиенту (на языке заказа, нет языка — RU): «Через сколько буду» — шаблон с пустым местом для минут (курьер вписывает сам, пять пробелов «через     мин»);
  * «Заказ прибыл» — всегда полный текст с приветствием.
  */
-const ETA_TXT: Record<L, string> = {
-  ru: 'Добрый день! 👋 Курьер NiniFood будет у вас через     мин 🛵💨',
-  ua: "Добрий день! 👋 Кур'єр NiniFood буде у вас через     хв 🛵💨",
-  en: 'Good afternoon! 👋 Your NiniFood courier will be there in     min 🛵💨',
+const ETA_TXT: Record<L, (n: number) => string> = {
+  ru: (n) => `Добрый день! 👋 Курьер NiniFood будет у вас через ${n} мин 🛵💨`,
+  ua: (n) => `Добрий день! 👋 Кур'єр NiniFood буде у вас через ${n} хв 🛵💨`,
+  en: (n) => `Good afternoon! 👋 Your NiniFood courier will be there in ${n} min 🛵💨`,
 };
 const ARRIVED_FULL: Record<L, string> = {
   ru: 'Добрый день! 👋 Ваш заказ прибыл 🛵🍲 NiniFood желает вам приятного аппетита! 😋💛',
   ua: 'Добрий день! 👋 Ваше замовлення прибуло 🛵🍲 NiniFood бажає вам смачного! 😋💛',
   en: 'Good afternoon! 👋 Your order has arrived 🛵🍲 NiniFood wishes you a delicious meal! 😋💛',
 };
-export const etaText = (lang: string | null | undefined) => ETA_TXT[ln(lang)];
+/** «Через сколько буду»: число минут стоит перед словом «мин/хв/min» (курьер выбирает минуты кнопкой). */
+export const etaText = (lang: string | null | undefined, minutes: number) => ETA_TXT[ln(lang)](minutes);
 export const arrivedText = (lang: string | null | undefined) => ARRIVED_FULL[ln(lang)];
 /** Ссылка в личный чат с клиентом с готовым текстом в поле ввода (документированный формат t.me/<username>?text=…). */
 export const chatUrl = (nick: string, text: string) => `https://t.me/${nick}?text=${encodeURIComponent(text)}`;
@@ -74,7 +76,7 @@ const norm = (d: ReportDelivery): ReportDelivery => ({ ...d, status: d.status ==
 
 /** Текст одной точки (без номера и времени — они добавляются отдельно). */
 /** body — полный текст точки; sigBody — тот же без строки оплаты (её смена при «Доставлено» не считается изменением точки, текст правится тихо). */
-function stopBody(d: ReportDelivery): { head: string; headShown: string; body: string; sigBody: string } {
+function stopBodyRu(d: ReportDelivery): { head: string; headShown: string; body: string; sigBody: string; first?: string } {
   const due = cashDue(d);
   const addr = esc(d.address);
   const url = mapUrl(d.lat, d.lng, d.place_id);
@@ -93,11 +95,49 @@ function stopBody(d: ReportDelivery): { head: string; headShown: string; body: s
   return { head: `${esc(handle(d.telegram))} · ${esc(d.order_number)}`, headShown: `${esc(d.order_number)} · ${esc(handle(d.telegram))}`, body: lines.join('\n'), sigBody };
 }
 
-/** Точка начинается с номера жирным: «<b>4</b> · NF-1144 · @ник» (подпись точки `head` для сверки остаётся прежней). */
-const fullText = (label: string, s: { headShown: string; body: string }, eta: number | null) => `<b>${label}</b> · ${s.headShown}\n${s.body}${eta != null ? `\n🕒 ≈ ${hhmm(eta)}` : ''}`;
+/** Вьетнамский вариант точки: первой строкой — порции жирным; «🛑 Thu tiền mặt» (наличные) и «🟡 Dụng cụ ăn» (приборы). Подпись `sigBody`/`head` — прежняя (русская): смена языка точку «изменённой» не делает. */
+function stopBodyVi(d: ReportDelivery): { head: string; headShown: string; body: string; sigBody: string; first: string } {
+  const ru = stopBodyRu(d);
+  const due = cashDue(d);
+  const addr = esc(d.address);
+  const url = mapUrl(d.lat, d.lng, d.place_id);
+  const lines: string[] = [];
+  if (d.status === 'new') lines.push(`⏳ <b>${VI.notConfirmed}</b>`);
+  lines.push(`📍 ${url ? `<a href="${hrefAmp(url)}">${addr}</a>` : addr}`);
+  const comment = d.comment && !/^[\s\-–—.]*$/.test(d.comment) ? d.comment : null;
+  const extra = [d.hotel ? `🏨 ${esc(d.hotel)}` : '', comment ? `💬 ${esc(comment.length > 300 ? `${comment.slice(0, 297)}…` : comment)}` : ''].filter(Boolean);
+  if (extra.length) lines.push(extra.join(' · '));
+  if (d.phone) lines.push(`📞 ${esc(phoneText(d.phone))}`);
+  if (!nickOf(d.telegram)) lines.push(`⚠️ ${VI.noTelegram}`);
+  if (d.cutlery) lines.push(`🟡 <b>${VI.cutlery(d.qty)}</b>`); // приборы: по одному набору на порцию
+  for (const n of d.kitchenNotes ?? []) lines.push(`📝 ${esc(n)}`);
+  lines.push(due ? `🛑 <b>${VI.cash(money(due))}</b>${d.cashSince ? VI.unpaidSince(`${d.cashSince.slice(8, 10)}.${d.cashSince.slice(5, 7)}`) : ''}` : `✅ ${VI.paid}`);
+  return { head: ru.head, headShown: ru.headShown, body: lines.join('\n'), sigBody: ru.sigBody, first: `<b>${VI.portions(d.qty)}</b>` };
+}
+const stopBody = (d: ReportDelivery, cl: CL) => (cl === 'vi' ? stopBodyVi(d) : stopBodyRu(d));
+
+/** Точка начинается с номера жирным: «<b>4</b> · NF-1144 · @ник» (подпись точки `head` для сверки остаётся прежней). vi: первой строкой — порции жирным. */
+const fullText = (label: string, s: { headShown: string; body: string; first?: string }, eta: number | null) => `${s.first ? `${s.first}\n` : ''}<b>${label}</b> · ${s.headShown}\n${s.body}${eta != null ? `\n🕒 ≈ ${hhmm(eta)}` : ''}`;
+
+/** Ссылки Google Maps рейса (вьетнамский вариант `tripLinks`). Рейсы всегда замкнуты: бếp → … → bếp. */
+const tripLinksVi = (t: Parameters<typeof tripLinks>[0]) =>
+  `🗺 ${t.links.length === 1 ? `<a href="${hrefAmp(t.links[0])}">${VI.openMaps}</a>` : t.links.map((u, i) => `<a href="${hrefAmp(u)}">${VI.part(i + 1, t.links.length)}</a>`).join(' · ')} (${VI.kitchenRoundTrip})`;
+/** Такси для курьера на вьетнамском. */
+const taxiLineVi = (d: ReportDelivery) => {
+  const url = mapUrl(d.lat, d.lng, d.place_id);
+  const addr = esc(d.address);
+  const due = cashDue(d);
+  return [
+    `🚕 <b>${VI.taxi}:</b> ${esc(handle(d.telegram))}`,
+    url ? `<a href="${hrefAmp(url)}">${addr}</a>` : addr,
+    VI.suat(d.qty),
+    d.status === 'delivered' ? `✅ ${VI.delivered}` : due ? `🛑 <b>${VI.cash(money(due))}</b>${d.cashSince ? VI.unpaidSince(`${d.cashSince.slice(8, 10)}.${d.cashSince.slice(5, 7)}`) : ''}` : `✅ ${VI.paid}`,
+    ...(d.phone ? [`📞 ${esc(phoneText(d.phone))}`] : []),
+  ].join(' · ');
+};
 
 /** Весь маршрут дня в виде набора сообщений. null — нет координат кухни. */
-export function buildRoutePlan(date: string, plan: DayPlan<ReportDelivery>, couriers: 1 | 2): RoutePlan {
+export function buildRoutePlan(date: string, plan: DayPlan<ReportDelivery>, couriers: 1 | 2, cl: CL = 'ru'): RoutePlan {
   const trips: TripMsg[] = [];
   let tripNo = 0;
   let stopNo = 0;
@@ -110,37 +150,45 @@ export function buildRoutePlan(date: string, plan: DayPlan<ReportDelivery>, cour
         const list = mergeSameClient(ts.stop.items.map(norm));
         list.forEach((d, k) => {
           const label = list.length > 1 ? `${stopNo}.${k + 1}` : String(stopNo);
-          const sb = stopBody(d);
+          const sb = stopBody(d, cl);
           const dayIds = [...(d.dayIds ?? [])].sort((a, b) => a - b);
           stops.push({ key: dayIds.join(','), body: sb.sigBody + '|' + sb.head, head: sb.head, eta: ts.arriveMin, dayIds, label, title: fullText(label, sb, ts.arriveMin), lang: ln(d.lang), nick: nickOf(d.telegram) });
         });
       });
-      const prefix = plan.couriers.length > 1 ? `🛵 Курьер ${ci + 1} · ` : '';
+      const prefix = plan.couriers.length > 1 ? (cl === 'vi' ? `🛵 ${VI.courierN(ci + 1)} · ` : `🛵 Курьер ${ci + 1} · `) : '';
       trips.push({
         no: tripNo,
-        text: `${prefix}🚚 <b>Рейс ${ti + 1}</b> — ${t.portions} порц. · ${kmText(t.km)} · ${hhmm(t.startMin)}–${hhmm(t.endMin)}${t.overCapacity ? ' 🔴 больше вместимости' : ''}${t.box ? (t.box === 'box' ? ' · 📦 с ящиком' : ' · 🎒 без ящика') : ''}\n${tripLinks(t)}`,
+        text:
+          cl === 'vi'
+            ? `${prefix}🚚 <b>${VI.tripWord} ${ti + 1}</b> — ${VI.suat(t.portions)} · ${kmText(t.km).replace('км', 'km')} · ${hhmm(t.startMin)}–${hhmm(t.endMin)}${t.overCapacity ? VI.overCapacity : ''}\n${tripLinksVi(t)}`
+            : `${prefix}🚚 <b>Рейс ${ti + 1}</b> — ${t.portions} порц. · ${kmText(t.km)} · ${hhmm(t.startMin)}–${hhmm(t.endMin)}${t.overCapacity ? ' 🔴 больше вместимости' : ''}${t.box ? (t.box === 'box' ? ' · 📦 с ящиком' : ' · 🎒 без ящика') : ''}\n${tripLinks(t)}`,
         stops,
       });
     });
   });
   const noPoint: StopMsg[] = mergeSameClient(plan.noPoint.map(norm)).map((d) => {
-    const sb = stopBody(d);
+    const sb = stopBody(d, cl);
     const dayIds = [...(d.dayIds ?? [])].sort((a, b) => a - b);
-    return { key: dayIds.join(','), body: sb.sigBody + '|' + sb.head, head: sb.head, eta: 0, dayIds, label: '⚠️', title: `⚠️ <b>Без точки на карте</b> · ${sb.head}\n${sb.body}`, lang: ln(d.lang), nick: nickOf(d.telegram) };
+    return { key: dayIds.join(','), body: sb.sigBody + '|' + sb.head, head: sb.head, eta: 0, dayIds, label: '⚠️', title: cl === 'vi' ? `⚠️ <b>${VI.noPoint}</b> · ${sb.head}\n${(sb as { first?: string }).first ?? ''}\n${sb.body}` : `⚠️ <b>Без точки на карте</b> · ${sb.head}\n${sb.body}`, lang: ln(d.lang), nick: nickOf(d.telegram) };
   });
   const taxi: StopMsg[] = mergeSameClient(plan.taxi.map(norm)).map((d) => {
-    const line = taxiLine(d);
+    const line = cl === 'vi' ? taxiLineVi(d) : taxiLine(d);
     const dayIds = [...(d.dayIds ?? [])].sort((a, b) => a - b);
     const head = `${esc(handle(d.telegram))} · ${esc(d.order_number)}`;
     // подпись такси — с нейтральной оплатой: «Доставлено»/получение наличных точку не меняют
     return { key: dayIds.join(','), body: taxiLine({ ...d, cashPending: false, cashOverride: undefined, cashSince: null }), head, eta: 0, dayIds, label: TAXI_LABEL, title: line, lang: ln(d.lang), nick: nickOf(d.telegram), plain: true };
   });
   const stopsTotal = trips.reduce((n, t) => n + t.stops.length, 0);
-  const header = `🚚 <b>Маршрут на ${labelRu(date)}</b> — рейсов: ${trips.length} · адресов: ${stopsTotal + noPoint.length} · порций: ${[...trips.flatMap((t) => t.stops), ...noPoint].reduce((n, s) => n + (Number(/🍽 (\d+)/.exec(s.body)?.[1]) || 0), 0)}`;
+  const stopsAll = [...trips.flatMap((t) => t.stops), ...noPoint];
+  const portionsAll = stopsAll.reduce((n, s) => n + (Number(/🍽 (\d+)/.exec(s.body)?.[1]) || 0), 0);
+  const header =
+    cl === 'vi'
+      ? `🚚 <b>${VI.routeOn(labelVi(date))}</b> — ${VI.routeTotals(trips.length, stopsTotal + noPoint.length, stopsAll.reduce((n, s) => n + (Number(/Số suất: (\d+)/.exec(s.title)?.[1]) || 0), 0))}`
+      : `🚚 <b>Маршрут на ${labelRu(date)}</b> — рейсов: ${trips.length} · адресов: ${stopsTotal + noPoint.length} · порций: ${portionsAll}`;
   return { header, trips, noPoint, taxi };
 }
 
-const doneText = (title: string, at: string) => `${title.split('\n')[0]}\n✅ Доставлено курьером · ${at}`;
+const doneText = (title: string, at: string, cl: CL = 'ru') => `${title.split('\n').slice(0, cl === 'vi' ? 2 : 1).join('\n')}\n${cl === 'vi' ? VI.doneBy(at) : `✅ Доставлено курьером · ${at}`}`;
 
 /** Режим кнопок «клиенту»: url — открывает чат клиента с готовым текстом; copy — запасной (если Telegram не принял URL-кнопку): текст приходит ответом, его копируют. */
 type KMode = 'url' | 'copy';
@@ -150,20 +198,31 @@ type KRow = Pick<Row, 'id' | 'nick' | 'lang' | 'marked_at'>;
  * Кнопки точки: [✅ Доставлено][💬 Заказ прибыл] / [⏱ Через сколько буду] / [📝 Комментарий]. «💬» и «⏱» — URL-кнопки в чат клиента с готовым текстом (минуты курьер вписывает сам).
  * Нет ника — только «Доставлено» и «Комментарий». Отмеченная — «↩️ Отменить» и «Комментарий».
  */
-export function rowKeyboard(r: KRow, mode: KMode = 'url') {
-  const noteRow = [{ text: '📝 Комментарий', callback_data: `n:${r.id}` }]; // видна всем, работает только у id из списков доступа
-  if (r.marked_at) return { inline_keyboard: [[{ text: '↩️ Отменить', callback_data: `u:${r.id}` }], noteRow] };
-  const first: any[] = [{ text: '✅ Доставлено', callback_data: `d:${r.id}` }];
+export function rowKeyboard(r: KRow, mode: KMode = 'url', cl: CL = 'ru') {
+  const B = cl === 'vi' ? VI.btn : null;
+  const noteRow = [{ text: B ? B.note : '📝 Комментарий', callback_data: `n:${r.id}` }]; // видна всем, работает только у id из списков доступа
+  if (r.marked_at) return { inline_keyboard: [[{ text: B ? B.undo : '↩️ Отменить', callback_data: `u:${r.id}` }], noteRow] };
+  const first: any[] = [{ text: B ? B.done : '✅ Доставлено', callback_data: `d:${r.id}` }];
   const rows: any[][] = [first];
   if (r.nick) {
-    first.push(mode === 'url' ? { text: '💬 Заказ прибыл', url: chatUrl(r.nick, arrivedText(r.lang)) } : { text: '💬 Заказ прибыл', callback_data: `a:${r.id}` });
-    rows.push([mode === 'url' ? { text: '⏱ Через сколько буду', url: chatUrl(r.nick, etaText(r.lang)) } : { text: '⏱ Через сколько буду', callback_data: `s:${r.id}` }]);
+    const arrived = B ? B.arrived : '💬 Заказ прибыл';
+    first.push(mode === 'url' ? { text: arrived, url: chatUrl(r.nick, arrivedText(r.lang)) } : { text: arrived, callback_data: `a:${r.id}` });
+    rows.push([{ text: B ? B.eta : '⏱ Через сколько буду', callback_data: `s:${r.id}` }]); // открывает выбор минут (число должно стоять перед «мин/хв/min»)
   }
   rows.push(noteRow);
   return { inline_keyboard: rows };
 }
+/** Выбор минут для «Через сколько буду»: url — кнопка открывает чат клиента с готовым текстом «…через N мин»; copy — текст приходит ответом. */
+export function etaKeyboard(r: KRow, mode: KMode = 'url', cl: CL = 'ru') {
+  const label = (n: number) => (cl === 'vi' ? VI.btn.min(n) : `${n} мин`);
+  const btns = ETA_CHOICES.map((n) => (mode === 'url' && r.nick ? { text: label(n), url: chatUrl(r.nick, etaText(r.lang, n)) } : { text: label(n), callback_data: `m:${r.id}:${n}` }));
+  const rows: any[][] = [];
+  for (let i = 0; i < btns.length; i += 4) rows.push(btns.slice(i, i + 4));
+  rows.push([{ text: cl === 'vi' ? VI.btn.back : '↩️ Назад', callback_data: `k:${r.id}` }]);
+  return { inline_keyboard: rows };
+}
 /** Текст сообщения точки: основной + строка комментария админа (если есть). */
-export const renderText = (r: { text: string; note?: string | null }) => `${r.text}${r.note ? `\n📝 Комментарий: ${esc(r.note)}` : ''}`;
+export const renderText = (r: { text: string; note?: string | null }, cl: CL = 'ru') => `${r.text}${r.note ? `\n${cl === 'vi' ? VI.noteLine : '📝 Комментарий:'} ${esc(r.note)}` : ''}`;
 
 /** Отправка с паузой между сообщениями и повтором при лимите Telegram (группа — не больше ~20 сообщений в минуту). */
 async function send(chat: string, method: string, body: Record<string, unknown>): Promise<any> {
@@ -197,6 +256,7 @@ interface Row {
   note_prompt_by: number | null;
   is_test?: boolean;
   extra_msg_ids?: number[];
+  date?: string;
 }
 
 const plainDelivery = async (db: any, date: string) => {
@@ -205,7 +265,7 @@ const plainDelivery = async (db: any, date: string) => {
   const p = await loadDayPlan(db, date, day.rows);
   if (!p.kitchen) return null;
   const plan = planDay(p.deliveries, { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty, taxi: (d) => d.taxi === true }, p.kitchen, p.couriers, p.trip, p.override);
-  return buildRoutePlan(date, plan, p.couriers);
+  return buildRoutePlan(date, plan, p.couriers, await clOf(db, date));
 };
 
 /** Тексты маршрута дня (шапка, рейсы, точки) без отправки и записи в БД — проверка (action «preview»). null — нет координат кухни. */
@@ -228,8 +288,9 @@ async function post(db: any, chat: string, date: string, kind: Row['kind'], text
     note = (nd ?? []).map((x: any) => x.courier_note).find(Boolean) ?? null;
   }
   const id = await insertRow(db, { date, kind, trip_no: extra.trip_no ?? null, label: extra.label ?? null, sig: extra.sig ?? null, text, day_ids: extra.day_ids ?? [], status: 'active', chat_id: Number(chat), lang: extra.lang ?? null, nick: extra.nick ?? null, note });
-  const kb = (mode: KMode) => rowKeyboard({ id, nick: extra.nick ?? null, lang: extra.lang ?? null, marked_at: null }, mode);
-  const shown = renderText({ text, note });
+  const cl = await clOf(db, date);
+  const kb = (mode: KMode) => rowKeyboard({ id, nick: extra.nick ?? null, lang: extra.lang ?? null, marked_at: null }, mode, cl);
+  const shown = renderText({ text, note }, cl);
   let r = await send(chat, 'sendMessage', { text: shown, parse_mode: 'HTML', disable_web_page_preview: true, ...(withButton ? { reply_markup: kb('url') } : {}) });
   if (!r.ok && withButton && /BUTTON_URL_INVALID|URL_INVALID/i.test(r.description ?? '')) r = await send(chat, 'sendMessage', { text: shown, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: kb('copy') });
   if (!r.ok) {
@@ -242,7 +303,8 @@ async function post(db: any, chat: string, date: string, kind: Row['kind'], text
   return true;
 }
 
-const markObsolete = async (db: any, chat: string, row: Row, why = '❌ Неактуально') => {
+const markObsolete = async (db: any, chat: string, row: Row, why?: string) => {
+  why ??= (await clOf(db, row.date)) === 'vi' ? VI.obsolete : '❌ Неактуально';
   if (row.message_id) await send(chat, 'editMessageText', { message_id: row.message_id, text: `${why}\n<s>${row.text.replace(/<\/?(a|s)[^>]*>/g, '')}</s>`, parse_mode: 'HTML', reply_markup: { inline_keyboard: [] } });
   await db.from('courier_route_msgs').update({ status: 'obsolete' }).eq('id', row.id);
 };
@@ -321,7 +383,7 @@ export async function publishRoute(db: any, date: string, mode: 'publish' | 'rep
     for (const row of (existing ?? []) as Row[]) await deleteRowMessages(db, chat, row);
     let failed = 0;
     // повторная отправка уже опубликованного маршрута — шапка «⚠️ Маршрут изменён» (старые сообщения выше помечены «❌ Неактуально»)
-    const head = (existing ?? []).length ? `⚠️ <b>Маршрут изменён</b>\n${rp.header}` : rp.header;
+    const head = (existing ?? []).length ? `${(await clOf(db, date)) === 'vi' ? VI.routeChanged : '⚠️ <b>Маршрут изменён</b>'}\n${rp.header}` : rp.header;
     if (!(await post(db, chat, date, 'day', head, {}, false))) failed++;
     for (const t of rp.trips) {
       if (!(await post(db, chat, date, 'trip', t.text, { trip_no: t.no }, false))) failed++;
@@ -368,6 +430,7 @@ export async function syncRoute(db: any, date: string): Promise<SyncResult> {
   if (!rows.length) return { ok: true, skipped: 'not_published' };
   const rp = await plainDelivery(db, date);
   if (!rp) return { ok: true, skipped: 'kitchen_missing' };
+  const cl = await clOf(db, date);
 
   const oldStops = rows.filter((r) => r.kind === 'stop');
   const desired = [...rp.trips.flatMap((t) => t.stops.map((s) => ({ s, trip: t.no }))), ...rp.noPoint.map((s) => ({ s, trip: 0 })), ...rp.taxi.map((s) => ({ s, trip: 0 }))];
@@ -399,7 +462,7 @@ export async function syncRoute(db: any, date: string): Promise<SyncResult> {
       await db.from('courier_route_msgs').update({ text: s.title, label: s.label, sig: s.body }).eq('id', row.id);
       continue;
     }
-    const r = await send(chat, 'editMessageText', { message_id: row.message_id, text: renderText({ ...row, text: s.title }), parse_mode: 'HTML', disable_web_page_preview: true, ...(s.plain ? {} : { reply_markup: rowKeyboard(row) }) });
+    const r = await send(chat, 'editMessageText', { message_id: row.message_id, text: renderText({ ...row, text: s.title }, cl), parse_mode: 'HTML', disable_web_page_preview: true, ...(s.plain ? {} : { reply_markup: rowKeyboard(row, 'url', cl) }) });
     if (r.ok || /not modified/i.test(r.description ?? '')) await db.from('courier_route_msgs').update({ text: s.title, label: s.label, sig: s.body }).eq('id', row.id);
   }
 
@@ -411,8 +474,8 @@ export async function syncRoute(db: any, date: string): Promise<SyncResult> {
     return { ok: true, changed: false };
   }
 
-  const lines = ['⚠️ <b>Маршрут изменён</b>'];
-  for (const g of gone) lines.push(`➖ убрана/изменена: ${g.text.split('\n')[0].replace(/<[^>]+>/g, '')}`);
+  const lines = [cl === 'vi' ? VI.routeChanged : '⚠️ <b>Маршрут изменён</b>'];
+  for (const g of gone) lines.push(`${cl === 'vi' ? VI.removedOrChanged : '➖ убрана/изменена:'} ${g.text.split('\n').find((l) => /NF-/.test(l))?.replace(/<[^>]+>/g, '') ?? g.text.split('\n')[0].replace(/<[^>]+>/g, '')}`);
   for (const f of fresh) lines.push(`➕ ${f.s.label}. ${f.s.head}`);
   await post(db, chat, date, 'day', lines.join('\n'), {}, false);
   for (const g of gone) await markObsolete(db, chat, g);
@@ -442,10 +505,12 @@ export interface ButtonResult {
  * Кнопки курьера в группе. d — «✅ Доставлено» (только отметка курьера), u — «↩️ Отменить»; a/s — запасной режим для «Заказ прибыл» / «Через сколько буду» (текст клиенту приходит ответом для копирования,
  * если Telegram не принял URL-кнопки). Права проверяет вызывающий.
  */
-export async function courierButton(db: any, action: string, rowId: number, by: string, mode: KMode = 'url'): Promise<ButtonResult> {
+export async function courierButton(db: any, action: string, rowId: number, by: string, mode: KMode = 'url', minutes?: number): Promise<ButtonResult> {
   const { data: row } = await db.from('courier_route_msgs').select('*').eq('id', rowId).maybeSingle();
-  if (!row || row.kind !== 'stop') return { ok: false, toast: 'Сообщение не найдено' };
-  if (row.status !== 'active') return { ok: false, toast: 'Точка неактуальна' };
+  const cl = await clOf(db, row?.date);
+  const T = (ru: string, vi: string) => (cl === 'vi' ? vi : ru);
+  if (!row || row.kind !== 'stop') return { ok: false, toast: T('Сообщение не найдено', VI.toast.notFound) };
+  if (row.status !== 'active') return { ok: false, toast: T('Точка неактуальна', VI.toast.stale) };
   const chat_id = row.chat_id;
   const message_id = row.message_id;
   const ids = row.day_ids as number[];
@@ -456,27 +521,31 @@ export async function courierButton(db: any, action: string, rowId: number, by: 
     if (ids.length) await db.from('order_days').update({ courier_marked_at: new Date().toISOString(), courier_marked_by: by }).in('id', ids).eq('delivered', false);
     const upd = { marked_at: new Date().toISOString(), marked_by: by };
     await db.from('courier_route_msgs').update(upd).eq('id', rowId);
-    return { ok: true, toast: 'Отмечено ✅', edits: [full(row, doneText(renderText(row), at), rowKeyboard({ ...row, marked_at: upd.marked_at }, mode))] };
+    return { ok: true, toast: T('Отмечено ✅', VI.toast.marked), edits: [full(row, doneText(renderText(row, cl), at, cl), rowKeyboard({ ...row, marked_at: upd.marked_at }, mode, cl))] };
   }
   if (action === 'u') {
     if (ids.length) await db.from('order_days').update({ courier_marked_at: null, courier_marked_by: null }).in('id', ids).eq('delivered', false);
     await db.from('courier_route_msgs').update({ marked_at: null, marked_by: null }).eq('id', rowId);
-    return { ok: true, toast: 'Отметка снята', edits: [full(row, renderText(row), rowKeyboard({ ...row, marked_at: null }, mode))] };
+    return { ok: true, toast: T('Отметка снята', VI.toast.unmarked), edits: [full(row, renderText(row, cl), rowKeyboard({ ...row, marked_at: null }, mode, cl))] };
   }
-  if (row.marked_at) return { ok: false, toast: 'Уже отмечено как доставлено' };
-  if (!row.nick) return { ok: false, toast: 'Нет Telegram — позвонить клиенту' };
-  if (action === 'a' || action === 's') {
-    const text = action === 's' ? etaText(row.lang) : arrivedText(row.lang);
-    return { ok: true, toast: 'Текст ниже — скопируйте и отправьте клиенту', edits: [{ method: 'sendMessage', params: { chat_id, text: `Клиенту @${esc(row.nick)}:\n<code>${esc(text)}</code>`, reply_to_message_id: message_id, allow_sending_without_reply: true } }] };
+  if (row.marked_at) return { ok: false, toast: T('Уже отмечено как доставлено', VI.toast.alreadyMarked) };
+  if (!row.nick) return { ok: false, toast: T('Нет Telegram — позвонить клиенту', VI.toast.noTg) };
+  const markup = (reply_markup: unknown): ButtonEdit => ({ method: 'editMessageReplyMarkup', params: { chat_id, message_id, reply_markup } });
+  if (action === 's') return { ok: true, edits: [markup(etaKeyboard(row, mode, cl))] }; // выбор минут
+  if (action === 'k') return { ok: true, edits: [markup(rowKeyboard(row, mode, cl))] }; // назад к основным кнопкам
+  if (action === 'a' || action === 'm') {
+    if (action === 'm' && !(ETA_CHOICES as number[]).includes(Number(minutes))) return { ok: false, toast: T('Некорректная кнопка', VI.toast.badButton) };
+    const text = action === 'm' ? etaText(row.lang, Number(minutes)) : arrivedText(row.lang);
+    return { ok: true, toast: T('Текст ниже — скопируйте и отправьте клиенту', VI.toast.copy), edits: [{ method: 'sendMessage', params: { chat_id, text: `Клиенту @${esc(row.nick)}:\n<code>${esc(text)}</code>`, reply_to_message_id: message_id, allow_sending_without_reply: true } }] };
   }
-  return { ok: false, toast: 'Некорректная кнопка' };
+  return { ok: false, toast: T('Некорректная кнопка', VI.toast.badButton) };
 }
 
 /** Перерисовать кнопки точки по текущему состоянию в БД (запасной режим copy, если Telegram не принял URL-кнопки). */
 export async function courierResync(db: any, rowId: number, mode: KMode): Promise<ButtonEdit | null> {
   const { data: row } = await db.from('courier_route_msgs').select('*').eq('id', rowId).maybeSingle();
   if (!row?.message_id) return null;
-  return { method: 'editMessageReplyMarkup', params: { chat_id: row.chat_id, message_id: row.message_id, reply_markup: rowKeyboard(row, mode) } };
+  return { method: 'editMessageReplyMarkup', params: { chat_id: row.chat_id, message_id: row.message_id, reply_markup: rowKeyboard(row, mode, await clOf(db, row.date)) } };
 }
 
 /** Запомнить служебные сообщения точки (вопрос про комментарий, уведомления, ответы админа, копируемые тексты) — для тестовых точек их удаляют при очистке. */
@@ -543,13 +612,14 @@ export async function applyNote(db: any, msg: any): Promise<boolean> {
   }
   // сообщение точки: строка комментария (и прежние отметки/кнопки)
   const next = { ...row, note };
-  const text = row.marked_at ? doneText(renderText(next), nowHM()) : renderText(next);
-  const e = await tg('editMessageText', { chat_id: chat, message_id: row.message_id, text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: rowKeyboard(next) });
-  if (!e.ok && /BUTTON_URL_INVALID|URL_INVALID/i.test(e.description ?? '')) await tg('editMessageText', { chat_id: chat, message_id: row.message_id, text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: rowKeyboard(next, 'copy') });
+  const cl = await clOf(db, row.date);
+  const text = row.marked_at ? doneText(renderText(next, cl), nowHM(), cl) : renderText(next, cl);
+  const e = await tg('editMessageText', { chat_id: chat, message_id: row.message_id, text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: rowKeyboard(next, 'url', cl) });
+  if (!e.ok && /BUTTON_URL_INVALID|URL_INVALID/i.test(e.description ?? '')) await tg('editMessageText', { chat_id: chat, message_id: row.message_id, text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: rowKeyboard(next, 'copy', cl) });
   // уведомление курьеру (ответ на сообщение точки)
   const notice: any = await tg('sendMessage', {
     chat_id: chat,
-    text: note ? `📝 <b>Новый комментарий:</b> ${esc(note)}` : `📝 Комментарий к ${esc(orderNos(row.text))} удалён`,
+    text: cl === 'vi' ? (note ? `${VI.newNote} ${esc(note)}` : VI.noteDeleted(esc(orderNos(row.text)))) : note ? `📝 <b>Новый комментарий:</b> ${esc(note)}` : `📝 Комментарий к ${esc(orderNos(row.text))} удалён`,
     parse_mode: 'HTML',
     reply_to_message_id: row.message_id,
     allow_sending_without_reply: true,
@@ -609,10 +679,12 @@ export async function refreshKeyboards(db: any, dates: string[]): Promise<{ rows
   if (!chat) return { rows: 0 };
   const { data } = await db.from('courier_route_msgs').select('*').in('date', dates).eq('kind', 'stop').eq('status', 'active').eq('is_test', false).order('id');
   const rows = ((data ?? []) as Row[]).filter((r) => r.message_id && r.label !== TAXI_LABEL);
+  const clCfg = await loadCL(db);
   const run = async () => {
     for (const r of rows) {
-      let res = await send(chat, 'editMessageReplyMarkup', { message_id: r.message_id, reply_markup: rowKeyboard(r) });
-      if (!res.ok && /BUTTON_URL_INVALID|URL_INVALID/i.test(res.description ?? '')) res = await send(chat, 'editMessageReplyMarkup', { message_id: r.message_id, reply_markup: rowKeyboard(r, 'copy') });
+      const cl = clFor(clCfg, r.date);
+      let res = await send(chat, 'editMessageReplyMarkup', { message_id: r.message_id, reply_markup: rowKeyboard(r, 'url', cl) });
+      if (!res.ok && /BUTTON_URL_INVALID|URL_INVALID/i.test(res.description ?? '')) res = await send(chat, 'editMessageReplyMarkup', { message_id: r.message_id, reply_markup: rowKeyboard(r, 'copy', cl) });
       if (!res.ok && !/not modified/i.test(res.description ?? '')) console.error('refresh keyboard failed:', res.description);
       await sleep(pace());
     }

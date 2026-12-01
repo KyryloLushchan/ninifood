@@ -83,6 +83,7 @@ export function SettingsTab() {
     const rows = [
       ...KITCHEN.map((f) => ({ key: f.key, value: values[f.key].trim(), is_public: false })),
       { key: 'couriers_count', value: values.couriers_count === '2' ? '2' : '1', is_public: false },
+      { key: 'courier_lang', value: values.courier_lang === 'vi' ? 'vi' : 'ru', is_public: false },
       { key: COURIER_IDS_KEY, value: ids.join(','), is_public: false },
       { key: 'extra_portions', value: String(Math.min(50, Number((values.extra_portions ?? '2') || 0))), is_public: false },
     ];
@@ -245,6 +246,7 @@ export function SettingsTab() {
           <div className="pb-2 text-[17px] font-extrabold">Курьеры</div>
           {KITCHEN.map((f) => row(f.label, values[f.key]))}
           {row('Курьеров по умолчанию', values.couriers_count)}
+          {row('Язык курьера', values.courier_lang === 'vi' ? 'VI (Tiếng Việt)' : 'RU')}
           {row('Курьер: Telegram id', values[COURIER_IDS_KEY] || '—')}
           {row('Доп. порции в день (кухня)', values.extra_portions ?? '2')}
         </Card>
@@ -349,6 +351,16 @@ export function SettingsTab() {
             {(['1', '2'] as const).map((n) => (
               <Btn key={n} kind={(values.couriers_count ?? '1') === n ? 'primary' : 'ghost'} onClick={() => setValues({ ...values, couriers_count: n })}>
                 {n}
+              </Btn>
+            ))}
+          </div>
+        </div>
+        <div>
+          <Label>Язык курьера (сообщения точек, кнопки и рейсы в группе курьера; сообщения клиентам остаются на языке клиента; Orders и Ops не меняются). VI действует на маршруты с 02.12.2026</Label>
+          <div className="grid grid-cols-2 gap-2">
+            {(['ru', 'vi'] as const).map((l) => (
+              <Btn key={l} kind={(values.courier_lang === 'vi' ? 'vi' : 'ru') === l ? 'primary' : 'ghost'} onClick={() => setValues({ ...values, courier_lang: l })}>
+                {l.toUpperCase()}
               </Btn>
             ))}
           </div>

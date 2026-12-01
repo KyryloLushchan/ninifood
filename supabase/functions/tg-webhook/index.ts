@@ -8,6 +8,7 @@ import { addExtra, applyNote, courierButton, courierResync, startNote } from '..
 import { safeEqual } from '../_shared/security.ts';
 import { tg } from '../_shared/telegram.ts';
 import { errMsg } from '../_shared/redact.ts';
+import { VI, loadCL } from '../_shared/courier-i18n.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -125,26 +126,27 @@ Deno.serve(async (req) => {
   }
 
   // Кнопки маршрута в группе курьера (d/u — доставлено/отмена, a/s — запасной режим «Заказ прибыл»/«Через сколько буду», n — комментарий): по Telegram id; пишут только отметки курьера, статус заказа не меняют.
-  const cm = /^(d|u|a|s|n):(\d+)$/.exec(cb.data ?? '');
+  const cm = /^(d|u|a|s|k|n|m):(\d+)(?::(\d+))?$/.exec(cb.data ?? '');
   if (cm) {
+    const viToast = (await loadCL(db)).lang === 'vi'; // всплывающие ответы курьеру — на его языке
     const uid = String(cb.from?.id);
     const rowId = Number(cm[2]);
     if (String(cb.message?.chat?.id ?? '') !== (Deno.env.get('COURIER_CHAT_ID') ?? '')) {
-      await answer('Некорректная кнопка'); // кнопки маршрута работают только в группе курьера
+      await answer(viToast ? VI.toast.badButton : 'Некорректная кнопка'); // кнопки маршрута работают только в группе курьера
       return ok();
     }
     const log = (allowed: boolean, result: string) => db.from('courier_button_log').insert({ row_id: rowId, action: cm[1], user_id: cb.from?.id ?? null, username: cb.from?.username ?? null, allowed, result });
     const acc = await courierAccess();
     if (!acc.canButtons(uid)) {
       await log(false, 'Нет прав');
-      await answer('Нет прав');
+      await answer(viToast ? VI.toast.noRights : 'Нет прав');
       return ok();
     }
     if (cm[1] === 'n') {
       // «📝 Комментарий»: кнопка видна всем, работает у админов и у id из courier_note_ids; остальным — «Нет прав»
       if (!acc.canNote(uid)) {
         await log(false, 'Нет прав');
-        await answer('Нет прав');
+        await answer(viToast ? VI.toast.noRights : 'Нет прав');
         return ok();
       }
       const sn = await startNote(db, rowId, cb.from);
@@ -153,7 +155,7 @@ Deno.serve(async (req) => {
       return ok();
     }
     const by = cb.from?.username ? `@${cb.from.username}` : uid;
-    let r = await courierButton(db, cm[1], rowId, by);
+    let r = await courierButton(db, cm[1], rowId, by, 'url', cm[3] ? Number(cm[3]) : undefined);
     if (!r.ok || !r.edits?.length) {
       await log(r.ok, r.toast || (r.ok ? 'без изменений' : 'ошибка'));
       await answer(r.toast ?? (r.ok ? '' : 'Ошибка'));
