@@ -1,7 +1,7 @@
 // Маршрут дня в группе курьера («NiniFood Courier», секрет COURIER_CHAT_ID): заголовки рейсов со ссылками и каждая точка — отдельным сообщением с кнопкой «✅ Доставлено».
 // Тот же план, что у ночного отчёта (`planDay` по данным `day-plan.ts`). Кнопка курьера пишет только отметку (order_days.courier_marked_at) — статус заказа меняет админ.
 // Сообщения без цен и сумм заказа; «Взять наличными» — сумма к получению у курьера. Язык русский.
-import { nowDanang, todayISO as todayISOLocal } from './dates.ts';
+import { nowDanang, syncFrozen, todayISO as todayISOLocal } from './dates.ts';
 import { cashDue, handle, hrefAmp, kmText, mergeSameClient, taxiLine, paidLine, portions, tripLinks, type ReportDelivery } from './courier-report.ts';
 import { loadDayPlan, loadDayRows } from './day-plan.ts';
 import { mapUrl, money, phoneText } from './order-text.ts';
@@ -432,9 +432,10 @@ export interface SyncResult {
  * Сверка опубликованного маршрута с актуальным планом (правка адреса/порций, отмена, восстановление, подтверждение, ручное распределение).
  * Номера и время обновляются в сообщениях молча; если точки добавились/изменились/пропали — «⚠️ Маршрут изменён», новые версии изменённых точек, старые — «❌ Неактуально».
  */
-export async function syncRoute(db: any, date: string): Promise<SyncResult> {
+export async function syncRoute(db: any, date: string, now = new Date()): Promise<SyncResult> {
   const chat = Deno.env.get('COURIER_CHAT_ID') ?? '';
   if (!chat) return { ok: false, skipped: 'chat_missing' };
+  if (syncFrozen(date, now)) return { ok: true, skipped: 'frozen' }; // прошедшие дни и сегодня после 16:00 — не трогаем
   if (await locked(db)) return { ok: true, skipped: 'publishing' };
   const { data } = await db.from('courier_route_msgs').select('*').eq('date', date).eq('status', 'active').eq('is_test', false).order('id');
   const rows = (data ?? []) as Row[];

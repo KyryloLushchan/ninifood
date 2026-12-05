@@ -59,6 +59,7 @@ const { publishRoute, syncRoute } = await import(`${ROOT}/supabase/functions/_sh
 
 // ── данные: кухня, финиш (FPT City), 04.11 ──
 const DATE = '2026-11-04';
+const NOW = new Date('2026-11-04T03:00:00Z'); // 10:00 по Дананг-времени: до 16:00 сверка работает
 const K = { lat: 16.0462726, lng: 108.2356202 }, F = { lat: 15.9824019, lng: 108.2603871 };
 for (const [key, value] of Object.entries({ kitchen_lat: String(K.lat), kitchen_lng: String(K.lng), couriers_count: '1', trip_capacity: '9', courier_tg_ids: '777' })) store.settings.push({ key, value });
 const at = (e: number, n: number) => ({ lat: K.lat + n / 111, lng: K.lng + e / (111 * Math.cos((K.lat * Math.PI) / 180)) });
@@ -161,7 +162,7 @@ ok(answers().slice(-5).every((t) => t === 'Нет доступа') && JSON.strin
 ok(nickOf('@client_x') === 'client_x' && nickOf('https://t.me/client_x') === 'client_x' && nickOf('+84901234567') === null && nickOf('ab') === null, 'ник: @x / t.me/x → x; телефон и короткое — не ник');
 const nn = addOrder('@', null, {});
 nn.order.telegram = '+84 90 000 00 00';
-await syncRoute(client, DATE);
+await syncRoute(client, DATE, NOW);
 const noNickMsg = sends().map((c) => c.body).find((b) => b.reply_markup && b.text.includes('нет Telegram'));
 ok(noNickMsg && noNickMsg.text.includes('⚠️ нет Telegram — позвонить') && btns(noNickMsg).map((b: any) => b.text).join('|') === '✅ Доставлено|📝 Комментарий', 'у клиента нет ника: пометка «⚠️ нет Telegram — позвонить», кнопок сообщений нет (только «Доставлено» и «Комментарий»)');
 // запасной режим: Telegram не принял URL-кнопку
@@ -243,7 +244,7 @@ ok(!/Комментарий:/.test(e3.text) && !nRow.note && dayOfN.courier_note
 await cb(`n:${nRow.id}`, 11, nRow);
 await reply('Код домофона 1234', 11, nRow.note_prompt_id, 9103);
 W[2].order.address = 'Moved Address 9'; // точка изменилась → новая версия сообщения
-const sN: any = await syncRoute(client, DATE);
+const sN: any = await syncRoute(client, DATE, NOW);
 const moved = sends().map((c) => c.body).filter((b) => b.reply_markup && b.text.includes('Moved Address 9')).pop();
 ok(sN.changed && !!moved, 'точка изменилась после комментария');
 console.log('   (точка W[2] — другая точка; комментарий @west2 в БД:', dayOfN.courier_note, ')');
@@ -287,11 +288,11 @@ console.log('\n── доступ по Telegram id (courier_tg_ids / courier_no
 }
 console.log('\n── изменения после публикации ──');
 const n0 = sends().length;
-const s0: any = await syncRoute(client, DATE);
+const s0: any = await syncRoute(client, DATE, NOW);
 ok(s0.ok && !s0.changed && sends().length === n0, 'без изменений — сверка ничего не отправляет');
 // 1) правка адреса и порций у одной точки
 W[3].order.address = 'New Address 77'; W[4].day.qty = 3; 
-const s1: any = await syncRoute(client, DATE);
+const s1: any = await syncRoute(client, DATE, NOW);
 const fresh = sends().slice(n0).map((c) => c.body);
 ok(s1.changed && fresh[0].text.startsWith('⚠️ <b>Маршрут изменён</b>'), 'правка адреса/порций: «⚠️ Маршрут изменён»');
 ok(fresh.some((m) => m.text.includes('New Address 77') && m.reply_markup) && fresh.some((m) => m.reply_markup && /🍽 3 порции/.test(m.text)), 'новые версии изменённых точек с кнопкой');
@@ -302,7 +303,7 @@ console.log('   ' + strip(fresh[0].text).split('\n').join('\n   '));
 const n1 = sends().length;
 const e0 = E[2].order; e0.status = 'cancelled';
 store.order_days = store.order_days.filter((d) => d.orders.status !== 'cancelled');
-const s2: any = await syncRoute(client, DATE);
+const s2: any = await syncRoute(client, DATE, NOW);
 ok(s2.changed && !!sends().slice(n1)[0] && sends().slice(n1)[0].body.text.includes('➖'), 'отмена заказа: в «Маршрут изменён» отмечена убранная точка');
 // 3) точка отмечена курьером и осталась прежней — не трогаем
 ok(store.courier_route_msgs.find((r) => r.id === row.id)!.status === 'active' && store.courier_route_msgs.find((r) => r.id === row.id)!.marked_at, 'неизменившаяся точка с отметкой курьера не затронута');
@@ -310,33 +311,33 @@ ok(store.courier_route_msgs.find((r) => r.id === row.id)!.status === 'active' &&
 e0.status = 'confirmed';
 store.order_days.push({ id: ++dayId, delivery_date: DATE, qty: 1, delivered: false, courier_marked_at: null, orders: e0 });
 const n2 = sends().length;
-const s3: any = await syncRoute(client, DATE);
+const s3: any = await syncRoute(client, DATE, NOW);
 ok(s3.changed && sends().slice(n2).some((c: any) => c.body.reply_markup && c.body.text.includes('@east2')), 'восстановленный заказ появляется новой точкой');
 // 5) ручное распределение
 const n3 = sends().length;
 store.route_overrides.push({ date: DATE, couriers: 1, assign: Object.fromEntries(store.order_days.filter((d) => d.orders.lat != null).slice(0, 3).map((d) => [`${d.orders.lat.toFixed(5)},${d.orders.lng.toFixed(5)}`, { c: 1, t: 3 }])) });
-const s4: any = await syncRoute(client, DATE);
+const s4: any = await syncRoute(client, DATE, NOW);
 ok(s4.ok, `ручное распределение (route_overrides): сверка выполнена (${s4.changed ? 'порядок/состав изменился' : 'точки те же, номера/время обновлены молча'}), отправлено сообщений: ${sends().length - n3}`);
 
 // 6) «Доставлено» у наличного заказа меняет только строку оплаты: тихая правка точки на месте, без «Маршрут изменён»
 {
-  await syncRoute(client, DATE); // прежние изменения уже учтены
+  await syncRoute(client, DATE, NOW); // прежние изменения уже учтены
   const cashRow = store.courier_route_msgs.find((r) => r.kind === 'stop' && r.status === 'active' && r.text.includes('@east0'))!;
   ok(/Взять наличными/.test(cashRow.text) && !/Оплачено|Взять наличными/.test(cashRow.sig.replace(/\|.*$/s, '')), 'точка с наличными: строка оплаты в тексте, но не в подписи (sig)');
   const nC = sends().length, eC = tgCalls.length;
   E[0].day.delivered = true; E[0].order.order_days[0].delivered = true; E[0].order.status = 'delivered';
-  const sc: any = await syncRoute(client, DATE);
+  const sc: any = await syncRoute(client, DATE, NOW);
   ok(sc.ok && !sc.changed && sends().length === nC, '«Доставлено» у наличного заказа: сверка не шлёт «⚠️ Маршрут изменён» и новых сообщений');
   const edC = tgCalls.slice(eC).filter((c) => c.method === 'editMessageText' && c.body.message_id === cashRow.message_id);
   ok(edC.length === 1 && edC[0].body.text.includes('✅ Оплачено') && !edC[0].body.text.includes('Взять наличными') && !/Неактуально/.test(edC[0].body.text), 'точка отредактирована на месте: «✅ Оплачено» вместо «Взять наличными»');
   const afterC = store.courier_route_msgs.find((r) => r.id === cashRow.id)!;
-  ok(afterC.status === 'active' && afterC.text.includes('✅ Оплачено') && !(await syncRoute(client, DATE)).changed, 'строка в базе обновлена (active), повторная сверка — тишина');
+  ok(afterC.status === 'active' && afterC.text.includes('✅ Оплачено') && !(await syncRoute(client, DATE, NOW)).changed, 'строка в базе обновлена (active), повторная сверка — тишина');
   // старые строки, опубликованные до правила (оплата внутри sig), не считаются изменёнными
   const legacy = store.courier_route_msgs.find((r) => r.kind === 'stop' && r.status === 'active' && r.sig && r.id !== cashRow.id && r.nick && !r.text.includes('Такси'))!;
   const trueSig = legacy.sig;
   legacy.sig = trueSig.replace(/\|/, '\n💵 Взять наличными: <b>190 000 ₫</b>|');
   const nL = sends().length;
-  const sl2: any = await syncRoute(client, DATE);
+  const sl2: any = await syncRoute(client, DATE, NOW);
   ok(sl2.ok && !sl2.changed && sends().length === nL && legacy.sig === trueSig, 'строка со старой подписью (оплата внутри sig): не изменение, подпись в базе приведена к новой');
 }
 
@@ -345,10 +346,10 @@ console.log('\n── блокировка сверки во время публ
   const lockRow = store.settings.find((x) => x.key === 'courier_route_lock') ?? (store.settings.push({ key: 'courier_route_lock', value: '' }), store.settings.at(-1)!);
   lockRow.value = new Date().toISOString();
   const nL = sends().length;
-  const sl: any = await syncRoute(client, DATE);
+  const sl: any = await syncRoute(client, DATE, NOW);
   ok(sl.skipped === 'publishing' && sends().length === nL, 'пока идёт публикация (блокировка), сверка ничего не отправляет — дублей точек не будет');
   lockRow.value = new Date(Date.now() - 6 * 60_000).toISOString();
-  ok((await syncRoute(client, DATE)).skipped !== 'publishing', 'просроченная блокировка (> 5 минут) не мешает сверке');
+  ok((await syncRoute(client, DATE, NOW)).skipped !== 'publishing', 'просроченная блокировка (> 5 минут) не мешает сверке');
 }
 
 console.log('\n── ручная переотправка ──');

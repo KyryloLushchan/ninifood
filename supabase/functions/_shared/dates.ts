@@ -2,6 +2,15 @@ const TZ = 'Asia/Ho_Chi_Minh';
 
 export const todayISO = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(now);
 
+/** Час по Дананг-времени (0–23). */
+export const hourDanang = (now = new Date()) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }).format(now)) % 24;
+
+/** Сверка маршрута не трогает прошедшие дни и сегодняшний после 16:00 (Дананг): маршрут уже в работе, смена адреса в заказе его не пересобирает. */
+export const syncFrozen = (date: string, now = new Date()): boolean => {
+  const today = todayISO(now);
+  return date < today || (date === today && hourDanang(now) >= 16);
+};
+
 const toUTC = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
 export function addDays(iso: string, n: number): string {
