@@ -164,7 +164,7 @@ Deno.serve(async (req) => {
       await answer(r.toast ?? (r.ok ? '' : 'Ошибка'));
       return ok();
     }
-    const run = (edits: typeof r.edits) => Promise.all(edits!.map((e) => tg(e.method, { parse_mode: 'HTML', disable_web_page_preview: true, ...e.params })));
+    const run = (edits: typeof r.edits) => Promise.all(edits!.map((e) => tg(e.method, { parse_mode: 'HTML', ...((e.params as any).link_preview_options ? {} : { disable_web_page_preview: true }), ...e.params })));
     let res = await run(r.edits);
     // Telegram не принял URL-кнопку — перерисовываем в запасном режиме (текст клиенту приходит ответом для копирования)
     if (res.some((x) => !x.ok && /BUTTON_URL_INVALID|URL_INVALID/i.test(x.description ?? ''))) {
