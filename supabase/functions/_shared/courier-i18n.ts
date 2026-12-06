@@ -13,13 +13,16 @@ export interface CBtns {
   here: boolean;
   arrived: boolean;
   eta: boolean;
+  /** «📷 Фото»: чат с клиентом с подписью «Cảm ơn 🇻🇳» (курьер прикладывает фото). */
+  photo: boolean;
 }
-export const DEFAULT_BTNS: CBtns = { here: true, arrived: false, eta: false };
-export const BTN_KEYS = ['courier_btn_here', 'courier_btn_arrived', 'courier_btn_eta'];
+export const DEFAULT_BTNS: CBtns = { here: true, arrived: false, eta: false, photo: false };
+export const BTN_KEYS = ['courier_btn_here', 'courier_btn_arrived', 'courier_btn_eta', 'courier_btn_photo'];
 export const parseBtns = (s: Record<string, string | undefined>): CBtns => ({
   here: s.courier_btn_here === undefined || s.courier_btn_here === '' ? DEFAULT_BTNS.here : s.courier_btn_here === '1',
   arrived: s.courier_btn_arrived === undefined || s.courier_btn_arrived === '' ? DEFAULT_BTNS.arrived : s.courier_btn_arrived === '1',
   eta: s.courier_btn_eta === undefined || s.courier_btn_eta === '' ? DEFAULT_BTNS.eta : s.courier_btn_eta === '1',
+  photo: s.courier_btn_photo === undefined || s.courier_btn_photo === '' ? DEFAULT_BTNS.photo : s.courier_btn_photo === '1',
 });
 /** Текущий набор кнопок: выставляется при загрузке настроек языка (`loadCL`), которую вызывает каждая точка входа маршрута перед построением клавиатур. */
 let BTNS: CBtns = DEFAULT_BTNS;
@@ -80,6 +83,7 @@ export const VI = {
     here: '📍 Đã đến nơi',
     arrived: '💬 Đơn hàng đã đến',
     eta: '⏱ Sẽ đến sau … phút',
+    photo: '📷 Gửi ảnh',
     min: (n: number) => `${n} phút`,
     back: '↩️ Quay lại',
   },

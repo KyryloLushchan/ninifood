@@ -22,6 +22,7 @@ const BTN_FLAGS = [
   { key: 'courier_btn_here', label: 'Курьер на месте', def: true },
   { key: 'courier_btn_arrived', label: 'Заказ прибыл', def: false },
   { key: 'courier_btn_eta', label: 'Через сколько буду', def: false },
+  { key: 'courier_btn_photo', label: 'Фото («Cảm ơn 🇻🇳»)', def: false },
 ] as const;
 const btnOn = (v: Record<string, string>, b: (typeof BTN_FLAGS)[number]) => (v[b.key] === undefined || v[b.key] === '' ? b.def : v[b.key] === '1');
 

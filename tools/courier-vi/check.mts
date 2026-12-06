@@ -58,18 +58,20 @@ const cfg = parseCL({ courier_lang: 'vi', courier_lang_from: '2026-12-02' });
 ok(clFor(cfg, '2026-12-01') === 'ru' && clFor(cfg, '2026-12-02') === 'vi' && clFor(parseCL({ courier_lang: 'ru' }), '2026-12-05') === 'ru' && clFor(parseCL({}), '2026-12-05') === 'ru', 'язык по настройке и дате');
 // текст «Курьер на месте» на языке заказа; кнопка — ссылка в чат клиента
 const hereUrl = (lang: string) => decodeURIComponent(new URL(rowKeyboard({ id: 1, nick: 'x_client', lang, marked_at: null }, 'url', 'vi').inline_keyboard[0][1].url!).searchParams.get('text')!);
-ok(hereUrl('ru') === 'Курьер NiniFood на месте 🛵 Выходите, пожалуйста!', 'RU: «Курьер NiniFood на месте…»');
-ok(hereUrl('ua') === "Кур'єр NiniFood на місці 🛵 Виходьте, будь ласка!", 'UA');
-ok(hereUrl('en') === 'Your NiniFood courier is here 🛵 Please come out!', 'EN');
-ok(hereText('vi') === hereText('en'), 'vi-клиент → EN');
+for (const l of ['ru', 'ua', 'en', 'vi']) ok(hereUrl(l) === '🛵 I am here 🇻🇳', `«на месте»: одинаковый текст для ${l}`);
 // галочки: включить все три / выключить все
 const fake = (m: Record<string, string>) => ({ from: () => ({ select: () => ({ in: async () => ({ data: Object.entries(m).map(([key, value]) => ({ key, value })) }) }) }) });
 await loadCL(fake({ courier_btn_here: '1', courier_btn_arrived: '1', courier_btn_eta: '1' }));
 ok(flat(rowKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: null }, 'url', 'vi')).join('|') === '✅ Đã giao|📍 Đã đến nơi|💬 Đơn hàng đã đến|⏱ Sẽ đến sau … phút|📝 Ghi chú', 'все три кнопки включены');
+await loadCL(fake({ courier_btn_here: '1', courier_btn_photo: '1' }));
+ok(flat(rowKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: null }, 'url', 'vi')).join('|') === '✅ Đã giao|📍 Đã đến nơi|📷 Gửi ảnh|📝 Ghi chú', 'фото: VI');
+ok(flat(rowKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: null }, 'url', 'ru')).join('|') === '✅ Доставлено|📍 Курьер на месте|📷 Фото|📝 Комментарий', 'фото: RU');
+const photoUrl = rowKeyboard({ id: 5, nick: 'zolkins', lang: 'en', marked_at: null }, 'url', 'vi').inline_keyboard[1][0].url!;
+ok(decodeURIComponent(new URL(photoUrl).searchParams.get('text')!) === 'Cảm ơn 🇻🇳', 'подпись фото «Cảm ơn 🇻🇳»');
 await loadCL(fake({ courier_btn_here: '0', courier_btn_arrived: '0', courier_btn_eta: '0' }));
 ok(flat(rowKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: null }, 'url', 'vi')).join('|') === '✅ Đã giao|📝 Ghi chú', 'все три выключены');
 await loadCL(fake({}));
-ok(JSON.stringify(parseBtns({})) === '{"here":true,"arrived":false,"eta":false}', 'по умолчанию: только «на месте»');
+ok(JSON.stringify(parseBtns({})) === '{"here":true,"arrived":false,"eta":false,"photo":false}', 'по умолчанию: только «на месте»');
 ok(flat(rowKeyboard({ id: 5, nick: null, lang: 'ua', marked_at: null }, 'url', 'vi')).join('|') === '✅ Đã giao|📝 Ghi chú', 'нет ника — клиентских кнопок нет');
 console.log(bad ? `❌ провалено: ${bad}` : '✅ все проверки языка курьера пройдены');
 if (bad) Deno.exit(1);

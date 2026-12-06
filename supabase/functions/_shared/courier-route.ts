@@ -68,10 +68,12 @@ const ARRIVED_FULL: Record<L, string> = {
 };
 /** «Через сколько буду»: число минут стоит перед словом «мин/хв/min» (курьер выбирает минуты кнопкой). */
 const HERE_TXT: Record<L, string> = {
-  ru: 'Курьер NiniFood на месте 🛵 Выходите, пожалуйста!',
-  ua: "Кур'єр NiniFood на місці 🛵 Виходьте, будь ласка!",
-  en: 'Your NiniFood courier is here 🛵 Please come out!',
+  ru: '🛵 I am here 🇻🇳',
+  ua: '🛵 I am here 🇻🇳',
+  en: '🛵 I am here 🇻🇳',
 };
+/** «📷 Фото»: подпись под фото (курьер прикрепляет фото в чате с клиентом), одинаковая для всех языков. */
+export const PHOTO_TXT = 'Cảm ơn 🇻🇳';
 /** «Курьер на месте» — текст клиенту на языке заказа. */
 export const hereText = (lang: string | null | undefined) => HERE_TXT[ln(lang)];
 export const etaText = (lang: string | null | undefined, minutes: number) => ETA_TXT[ln(lang)](minutes);
@@ -217,6 +219,7 @@ export function rowKeyboard(r: KRow, mode: KMode = 'url', cl: CL = 'ru') {
     if (b.here) first.push(link(B ? B.here : '📍 Курьер на месте', hereText(r.lang), `h:${r.id}`));
     const extra: any[] = [];
     if (b.arrived) extra.push(link(B ? B.arrived : '💬 Заказ прибыл', arrivedText(r.lang), `a:${r.id}`));
+    if (b.photo) extra.push(link(B ? B.photo : '📷 Фото', PHOTO_TXT, `p:${r.id}`));
     if (b.eta) extra.push({ text: B ? B.eta : '⏱ Через сколько буду', callback_data: `s:${r.id}` }); // открывает выбор минут (число должно стоять перед «мин/хв/min»)
     if (extra.length) rows.push(extra);
   }
@@ -545,9 +548,9 @@ export async function courierButton(db: any, action: string, rowId: number, by: 
   const markup = (reply_markup: unknown): ButtonEdit => ({ method: 'editMessageReplyMarkup', params: { chat_id, message_id, reply_markup } });
   if (action === 's') return { ok: true, edits: [markup(etaKeyboard(row, mode, cl))] }; // выбор минут
   if (action === 'k') return { ok: true, edits: [markup(rowKeyboard(row, mode, cl))] }; // назад к основным кнопкам
-  if (action === 'a' || action === 'h' || action === 'm') {
+  if (action === 'a' || action === 'h' || action === 'm' || action === 'p') {
     if (action === 'm' && !(ETA_CHOICES as number[]).includes(Number(minutes))) return { ok: false, toast: T('Некорректная кнопка', VI.toast.badButton) };
-    const text = action === 'm' ? etaText(row.lang, Number(minutes)) : action === 'h' ? hereText(row.lang) : arrivedText(row.lang);
+    const text = action === 'm' ? etaText(row.lang, Number(minutes)) : action === 'h' ? hereText(row.lang) : action === 'p' ? PHOTO_TXT : arrivedText(row.lang);
     return { ok: true, toast: T('Текст ниже — скопируйте и отправьте клиенту', VI.toast.copy), edits: [{ method: 'sendMessage', params: { chat_id, text: `Клиенту @${esc(row.nick)}:\n<code>${esc(text)}</code>`, reply_to_message_id: message_id, allow_sending_without_reply: true } }] };
   }
   return { ok: false, toast: T('Некорректная кнопка', VI.toast.badButton) };
