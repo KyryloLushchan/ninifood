@@ -11,6 +11,7 @@ import { ETA_CHOICES, VI, clFor, clOf, getBtns, labelVi, loadCL, type CL } from 
 import { hhmm, planDay, type DayPlan } from './trips.ts';
 import { esc, tg } from './telegram.ts';
 import { errMsg } from './redact.ts';
+import { PHOTO_BUCKET, findNote, normNick, normPhone, notesFor, removePhoto, type Who } from './courier-notes.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Время Дананга «ЧЧ:ММ». */
@@ -28,6 +29,9 @@ export interface StopMsg {
   /** Язык заказа и ник клиента в Telegram (null — ника нет: кнопки сообщений клиенту не показываем). */
   lang: string;
   nick: string | null;
+  /** Клиент и точка (для постоянного комментария) и сохранённый комментарий/фото клиента. */
+  ident?: Who;
+  cnote?: { note: string | null; note_vi: string | null; photo_url: string | null };
   /** «Такси»: без кнопок курьера (он эту доставку не везёт). */
   plain?: boolean;
 }
@@ -151,6 +155,9 @@ const taxiLineVi = (d: ReportDelivery) => {
   ].join(' · ');
 };
 
+const whoOf = (d: ReportDelivery): Who => ({ nick: normNick(d.telegram), phone: normPhone(d.phone), lat: d.lat ?? null, lng: d.lng ?? null });
+const stopExtra = (d: ReportDelivery) => ({ ident: whoOf(d), cnote: d.cNote || d.cPhoto ? { note: d.cNote ?? null, note_vi: d.cNoteVi ?? null, photo_url: d.cPhoto ?? null } : undefined });
+
 /** Весь маршрут дня в виде набора сообщений. null — нет координат кухни. */
 export function buildRoutePlan(date: string, plan: DayPlan<ReportDelivery>, couriers: 1 | 2, cl: CL = 'ru'): RoutePlan {
   const trips: TripMsg[] = [];
@@ -167,7 +174,7 @@ export function buildRoutePlan(date: string, plan: DayPlan<ReportDelivery>, cour
           const label = list.length > 1 ? `${stopNo}.${k + 1}` : String(stopNo);
           const sb = stopBody(d, cl);
           const dayIds = [...(d.dayIds ?? [])].sort((a, b) => a - b);
-          stops.push({ key: dayIds.join(','), body: sb.sigBody + '|' + sb.head, head: sb.head, eta: ts.arriveMin, dayIds, label, title: fullText(label, sb, ts.arriveMin), lang: ln(d.lang), nick: nickOf(d.telegram) });
+          stops.push({ key: dayIds.join(','), body: sb.sigBody + '|' + sb.head, head: sb.head, eta: ts.arriveMin, dayIds, label, title: fullText(label, sb, ts.arriveMin), lang: ln(d.lang), nick: nickOf(d.telegram), ...stopExtra(d) });
         });
       });
       const prefix = plan.couriers.length > 1 ? (cl === 'vi' ? `🛵 ${VI.courierN(ci + 1)} · ` : `🛵 Курьер ${ci + 1} · `) : '';
@@ -184,14 +191,14 @@ export function buildRoutePlan(date: string, plan: DayPlan<ReportDelivery>, cour
   const noPoint: StopMsg[] = mergeSameClient(plan.noPoint.map(norm)).map((d) => {
     const sb = stopBody(d, cl);
     const dayIds = [...(d.dayIds ?? [])].sort((a, b) => a - b);
-    return { key: dayIds.join(','), body: sb.sigBody + '|' + sb.head, head: sb.head, eta: 0, dayIds, label: '⚠️', title: cl === 'vi' ? `⚠️ <b>${VI.noPoint}</b> · ${sb.head}\n${(sb as { first?: string }).first ?? ''}\n${sb.body}` : `⚠️ <b>Без точки на карте</b> · ${sb.head}\n${sb.body}`, lang: ln(d.lang), nick: nickOf(d.telegram) };
+    return { key: dayIds.join(','), body: sb.sigBody + '|' + sb.head, head: sb.head, eta: 0, dayIds, label: '⚠️', title: cl === 'vi' ? `⚠️ <b>${VI.noPoint}</b> · ${sb.head}\n${(sb as { first?: string }).first ?? ''}\n${sb.body}` : `⚠️ <b>Без точки на карте</b> · ${sb.head}\n${sb.body}`, lang: ln(d.lang), nick: nickOf(d.telegram), ...stopExtra(d) };
   });
   const taxi: StopMsg[] = mergeSameClient(plan.taxi.map(norm)).map((d) => {
     const line = cl === 'vi' ? taxiLineVi(d) : taxiLine(d);
     const dayIds = [...(d.dayIds ?? [])].sort((a, b) => a - b);
     const head = `${esc(handle(d.telegram))} · ${esc(d.order_number)}`;
     // подпись такси — с нейтральной оплатой: «Доставлено»/получение наличных точку не меняют
-    return { key: dayIds.join(','), body: taxiLine({ ...d, cashPending: false, cashOverride: undefined, cashSince: null }), head, eta: 0, dayIds, label: TAXI_LABEL, title: line, lang: ln(d.lang), nick: nickOf(d.telegram), plain: true };
+    return { key: dayIds.join(','), body: taxiLine({ ...d, cashPending: false, cashOverride: undefined, cashSince: null }), head, eta: 0, dayIds, label: TAXI_LABEL, title: line, lang: ln(d.lang), nick: nickOf(d.telegram), plain: true, ...stopExtra(d) };
   });
   const stopsTotal = trips.reduce((n, t) => n + t.stops.length, 0);
   const stopsAll = [...trips.flatMap((t) => t.stops), ...noPoint];
@@ -207,7 +214,7 @@ const doneText = (title: string, at: string, cl: CL = 'ru') => `${title.split('\
 
 /** Режим кнопок «клиенту»: url — открывает чат клиента с готовым текстом; copy — запасной (если Telegram не принял URL-кнопку): текст приходит ответом, его копируют. */
 type KMode = 'url' | 'copy';
-type KRow = Pick<Row, 'id' | 'nick' | 'lang' | 'marked_at'>;
+type KRow = Pick<Row, 'id' | 'nick' | 'lang' | 'marked_at'> & { note?: string | null; photo_url?: string | null };
 
 /**
  * Кнопки точки: [✅ Доставлено][💬 Заказ прибыл] / [⏱ Через сколько буду] / [📝 Комментарий]. «💬» и «⏱» — URL-кнопки в чат клиента с готовым текстом (минуты курьер вписывает сам).
@@ -215,7 +222,8 @@ type KRow = Pick<Row, 'id' | 'nick' | 'lang' | 'marked_at'>;
  */
 export function rowKeyboard(r: KRow, mode: KMode = 'url', cl: CL = 'ru') {
   const B = cl === 'vi' ? VI.btn : null;
-  const noteRow = [{ text: B ? B.note : '📝 Комментарий', callback_data: `n:${r.id}` }]; // видна всем, работает только у id из списков доступа
+  const noteRow: any[] = [{ text: B ? B.note : '📝 Комментарий', callback_data: `n:${r.id}` }]; // видна всем, работает только у id из списков доступа
+  if (r.note || r.photo_url) noteRow.push({ text: B ? B.del : '🗑 Удалить', callback_data: `x:${r.id}` }); // удалить сохранённый комментарий и фото клиента (только у точки, где они есть)
   if (r.marked_at) return { inline_keyboard: [[{ text: B ? B.undo : '↩️ Отменить', callback_data: `u:${r.id}` }], noteRow] };
   const first: any[] = [{ text: B ? B.done : '✅ Доставлено', callback_data: `d:${r.id}` }];
   const rows: any[][] = [first];
@@ -287,16 +295,26 @@ interface Row {
   date?: string;
 }
 
-const plainDelivery = async (db: any, date: string, forceCl?: CL) => {
+const plainDelivery = async (db: any, date: string, forceCl?: CL, test = false) => {
   const cl = forceCl ?? (await clOf(db, date));
   if (cl === 'vi') await fillTranslations(db, date); // запасной путь: перевод должен быть сделан при создании/правке заказа, здесь — только дозаполнение
   const day = await loadDayRows(db, date);
   if (day.error) throw new Error(day.error);
   const p = await loadDayPlan(db, date, day.rows);
   if (!p.kitchen) return null;
+  await attachClientNotes(db, p.deliveries, test);
   const plan = planDay(p.deliveries, { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty, taxi: (d) => d.taxi === true }, p.kitchen, p.couriers, p.trip, p.override);
   return buildRoutePlan(date, plan, p.couriers, cl);
 };
+
+/** Постоянные комментарии/фото клиентов: к доставке подставляется запись клиента (ник или телефон), если точка заказа в пределах 50 м от сохранённой. test — записи теста в личке админа. */
+async function attachClientNotes(db: any, ds: ReportDelivery[], test: boolean): Promise<void> {
+  const found = await notesFor(db, ds.map(whoOf), test);
+  ds.forEach((d, i) => {
+    const n = found[i];
+    if (n) Object.assign(d, { cNote: n.note, cNoteVi: n.note_vi, cPhoto: n.photo_url });
+  });
+}
 
 /** Заказы дня без актуального перевода комментария/отеля — переводим (при сбое показываем оригинал). */
 async function fillTranslations(db: any, date: string): Promise<void> {
@@ -317,20 +335,15 @@ async function insertRow(db: any, v: Record<string, unknown>): Promise<number> {
   return Number(data.id);
 }
 
-async function post(db: any, chat: string, date: string, kind: Row['kind'], text: string, extra: { trip_no?: number; label?: string; sig?: string; day_ids?: number[]; lang?: string; nick?: string | null }, withButton: boolean): Promise<boolean> {
-  // Комментарий админа к точке (order_days.courier_note) переживает перепубликацию и новые версии точки.
-  let note: string | null = null;
-  let noteVi: string | null = null;
-  let photo: string | null = null;
-  if (withButton && (extra.day_ids ?? []).length) {
-    const { data: nd } = await db.from('order_days').select('courier_note, courier_note_vi, courier_photo_url').in('id', extra.day_ids);
-    note = (nd ?? []).map((x: any) => x.courier_note).find(Boolean) ?? null;
-    noteVi = (nd ?? []).map((x: any) => x.courier_note_vi).find(Boolean) ?? null;
-    photo = (nd ?? []).map((x: any) => x.courier_photo_url).find(Boolean) ?? null;
-  }
-  const id = await insertRow(db, { date, kind, trip_no: extra.trip_no ?? null, label: extra.label ?? null, sig: extra.sig ?? null, text, day_ids: extra.day_ids ?? [], status: 'active', chat_id: Number(chat), lang: extra.lang ?? null, nick: extra.nick ?? null, note, note_vi: noteVi, photo_url: photo });
+async function post(db: any, chat: string, date: string, kind: Row['kind'], text: string, extra: { trip_no?: number; label?: string; sig?: string; day_ids?: number[]; lang?: string; nick?: string | null; ident?: Who; cnote?: StopMsg['cnote'] }, withButton: boolean): Promise<boolean> {
+  // Постоянный комментарий/фото клиента (courier_client_notes) приходит с точкой: показываем в каждой его точке, пока она в пределах 50 м от сохранённой.
+  const cn = withButton ? extra.cnote : undefined;
+  const note = cn?.note ?? null;
+  const noteVi = cn?.note_vi ?? null;
+  const photo = cn?.photo_url ?? null;
+  const id = await insertRow(db, { date, kind, trip_no: extra.trip_no ?? null, label: extra.label ?? null, sig: extra.sig ?? null, text, day_ids: extra.day_ids ?? [], status: 'active', chat_id: Number(chat), lang: extra.lang ?? null, nick: extra.nick ?? null, note, note_vi: noteVi, photo_url: photo, c_nick: extra.ident?.nick ?? null, c_phone: extra.ident?.phone ?? null, c_lat: extra.ident?.lat ?? null, c_lng: extra.ident?.lng ?? null });
   const cl = await clOf(db, date);
-  const kb = (mode: KMode) => rowKeyboard({ id, nick: extra.nick ?? null, lang: extra.lang ?? null, marked_at: null }, mode, cl);
+  const kb = (mode: KMode) => rowKeyboard({ id, nick: extra.nick ?? null, lang: extra.lang ?? null, marked_at: null, note, photo_url: photo }, mode, cl);
   const shown = renderText({ text, note, note_vi: noteVi, photo_url: photo }, cl);
   let r = await send(chat, 'sendMessage', { text: shown, parse_mode: 'HTML', ...lp({ photo_url: photo }), ...(withButton ? { reply_markup: kb('url') } : {}) });
   if (!r.ok && withButton && /BUTTON_URL_INVALID|URL_INVALID/i.test(r.description ?? '')) r = await send(chat, 'sendMessage', { text: shown, parse_mode: 'HTML', ...lp({ photo_url: photo }), reply_markup: kb('copy') });
@@ -428,10 +441,10 @@ export async function publishRoute(db: any, date: string, mode: 'publish' | 'rep
     if (!(await post(db, chat, date, 'day', head, {}, false))) failed++;
     for (const t of rp.trips) {
       if (!(await post(db, chat, date, 'trip', t.text, { trip_no: t.no }, false))) failed++;
-      for (const s of t.stops) if (!(await post(db, chat, date, 'stop', s.title, { trip_no: t.no, label: s.label, sig: s.body, day_ids: s.dayIds, lang: s.lang, nick: s.nick }, true))) failed++;
+      for (const s of t.stops) if (!(await post(db, chat, date, 'stop', s.title, { trip_no: t.no, label: s.label, sig: s.body, day_ids: s.dayIds, lang: s.lang, nick: s.nick, ident: s.ident, cnote: s.cnote }, true))) failed++;
     }
-    for (const s of rp.noPoint) if (!(await post(db, chat, date, 'stop', s.title, { label: s.label, sig: s.body, day_ids: s.dayIds, lang: s.lang, nick: s.nick }, true))) failed++;
-    for (const s of rp.taxi) if (!(await post(db, chat, date, 'stop', s.title, { label: s.label, sig: s.body, day_ids: s.dayIds, lang: s.lang, nick: s.nick }, false))) failed++;
+    for (const s of rp.noPoint) if (!(await post(db, chat, date, 'stop', s.title, { label: s.label, sig: s.body, day_ids: s.dayIds, lang: s.lang, nick: s.nick, ident: s.ident, cnote: s.cnote }, true))) failed++;
+    for (const s of rp.taxi) if (!(await post(db, chat, date, 'stop', s.title, { label: s.label, sig: s.body, day_ids: s.dayIds, lang: s.lang, nick: s.nick, ident: s.ident, cnote: s.cnote }, false))) failed++;
     if (failed) await warn?.(`Маршрут ${esc(date)} в группу курьера отправлен не полностью: не ушло сообщений — ${failed}.`);
    } finally {
     await setLock(db, false);
@@ -526,7 +539,7 @@ export async function syncRoute(db: any, date: string, now = new Date()): Promis
     const news = fresh.filter((f) => f.trip === t.no);
     if (!news.length && haveTrips.has(t.no)) continue;
     if (!haveTrips.has(t.no)) await post(db, chat, date, 'trip', t.text, { trip_no: t.no }, false);
-    for (const f of news) await post(db, chat, date, 'stop', f.s.title, { trip_no: t.no, label: f.s.label, sig: f.s.body, day_ids: f.s.dayIds, lang: f.s.lang, nick: f.s.nick }, true);
+    for (const f of news) await post(db, chat, date, 'stop', f.s.title, { trip_no: t.no, label: f.s.label, sig: f.s.body, day_ids: f.s.dayIds, lang: f.s.lang, nick: f.s.nick, ident: f.s.ident, cnote: f.s.cnote }, true);
   }
   for (const f of fresh.filter((x) => x.trip === 0)) await post(db, chat, date, 'stop', f.s.title, { label: f.s.label, sig: f.s.body, day_ids: f.s.dayIds, lang: f.s.lang, nick: f.s.nick }, !f.s.plain);
   return { ok: true, changed: true };
@@ -564,6 +577,20 @@ export async function courierButton(db: any, action: string, rowId: number, by: 
     const upd = { marked_at: new Date().toISOString(), marked_by: by };
     await db.from('courier_route_msgs').update(upd).eq('id', rowId);
     return { ok: true, toast: T('Отмечено ✅', VI.toast.marked), edits: [full(row, doneText(renderText(row, cl), at, cl), rowKeyboard({ ...row, marked_at: upd.marked_at }, mode, cl))] };
+  }
+  if (action === 'x') {
+    // «🗑 Xóa»: удалить сохранённые комментарий и фото клиента (для этой точки на карте) — и в базе, и в сообщении; в будущих точках клиента их больше не будет
+    const who = await identOf(db, row);
+    const saved = who ? await findNote(db, who, row.is_test === true) : null;
+    if (saved) {
+      if (saved.photo_url) await removePhoto(db, saved.photo_url);
+      await db.from('courier_client_notes').delete().eq('id', saved.id);
+    } else if (row.photo_url) await removePhoto(db, row.photo_url);
+    if (ids.length) await db.from('order_days').update({ courier_note: null, courier_note_vi: null, courier_photo_url: null }).in('id', ids);
+    await db.from('courier_route_msgs').update({ note: null, note_vi: null, photo_url: null }).eq('id', rowId);
+    const cleared = { ...row, note: null, note_vi: null, photo_url: null };
+    const t = row.marked_at ? doneText(renderText(cleared, cl), at, cl) : renderText(cleared, cl);
+    return { ok: true, toast: T('Комментарий и фото удалены', VI.toast.noteDeleted), edits: [{ method: 'editMessageText', params: { chat_id, message_id, text: t, reply_markup: rowKeyboard(cleared, mode, cl), ...lp(cleared) } }] };
   }
   if (action === 'u') {
     if (ids.length) await db.from('order_days').update({ courier_marked_at: null, courier_marked_by: null }).in('id', ids).eq('delivered', false);
@@ -634,7 +661,9 @@ export async function applyNote(db: any, msg: any): Promise<boolean> {
   // комментарии принимаются в группе курьера и в личном чате админа у тестовых точек (is_test: day_ids пусты, реальные заказы не затрагиваются)
   const testDm = row.is_test === true && String(row.chat_id) === String(msg.chat?.id);
   if (!testDm && (!chatEnv || String(msg.chat?.id) !== chatEnv)) return false;
-  const photoSize = Array.isArray(msg.photo) && msg.photo.length ? msg.photo[msg.photo.length - 1] : null; // самый большой размер
+  // фото: самый большой размер Telegram, но не больше 1280 px по длинной стороне (Telegram сам отдаёт сжатые JPEG до 1280)
+  const sizes: any[] = Array.isArray(msg.photo) ? msg.photo : [];
+  const photoSize = [...sizes].sort((a, b) => Math.max(b.width, b.height) - Math.max(a.width, a.height)).find((p) => Math.max(p.width, p.height) <= 1280) ?? sizes[0] ?? null;
   const raw = (typeof msg.text === 'string' ? msg.text : typeof msg.caption === 'string' ? msg.caption : '').trim();
   if (!raw && !photoSize) return false;
   const chat = String(row.chat_id);
@@ -642,28 +671,42 @@ export async function applyNote(db: any, msg: any): Promise<boolean> {
   const cl = await clOf(db, row.date);
   const prevNote: string | null = row.note ?? null;
 
-  // Фото: сохраняем в Storage (публичная ссылка со случайным именем, без токена бота), новое заменяет старое; привязано к точке на этот день
-  let photoUrl: string | null = row.photo_url ?? null;
+  // Клиент и точка: комментарий и фото сохраняются за ним (courier_client_notes) и сами появляются в его точках на всех днях подписки и в будущих заказах
+  const who = await identOf(db, row);
+  const isTest = row.is_test === true;
+  const saved = who ? await findNote(db, who, isTest) : null;
+  let photoUrl: string | null = saved?.photo_url ?? row.photo_url ?? null;
   let photoFailed = false;
   if (photoSize) {
-    const url = await savePhoto(db, photoSize.file_id);
+    const url = await savePhoto(db, photoSize);
     if (url) {
-      if (row.photo_url) await removePhoto(db, row.photo_url);
+      const old = photoUrl;
       photoUrl = url;
-      if (ids.length) await db.from('order_days').update({ courier_photo_url: url }).in('id', ids);
+      if (old) await removePhoto(db, old); // новое фото заменяет старое — старый файл удаляется из бакета
     } else photoFailed = true;
   }
   // Текст (или подпись к фото): оригинал сохраняем, в режиме VI показываем перевод; нет текста — прежний комментарий остаётся
-  let note: string | null = prevNote;
-  let noteVi: string | null = row.note_vi ?? null;
+  let note: string | null = saved?.note ?? prevNote;
+  let noteVi: string | null = saved?.note_vi ?? row.note_vi ?? null;
   if (raw) {
     note = raw === '-' ? null : raw.slice(0, 500);
     noteVi = note && cl === 'vi' ? await translateNote(db, note) : null; // RU — ничего не переводим; не удалось — оригинал
-    if (ids.length) await db.from('order_days').update({ courier_note: note, courier_note_vi: noteVi }).in('id', ids);
   }
+  const byWho = `${msg.from?.username ? `@${msg.from.username}` : msg.from?.id}`;
+  if (who && who.lat != null && who.lng != null) {
+    if (!note && !photoUrl) {
+      if (saved) await db.from('courier_client_notes').delete().eq('id', saved.id);
+    } else if (saved) {
+      await db.from('courier_client_notes').update({ note, note_vi: noteVi, photo_url: photoUrl, updated_at: new Date().toISOString(), updated_by: byWho }).eq('id', saved.id);
+    } else {
+      await db.from('courier_client_notes').insert({ nick: who.nick, phone: who.phone, lat: who.lat, lng: who.lng, note, note_vi: noteVi, photo_url: photoUrl, is_test: isTest, updated_by: byWho });
+    }
+  }
+  // комментарий этого дня виден и в админке (order_days.courier_note — только просмотр)
+  if (ids.length && raw) await db.from('order_days').update({ courier_note: note, courier_note_vi: noteVi }).in('id', ids);
   await db.from('courier_route_msgs').update({ note, note_vi: noteVi, photo_url: photoUrl, note_prompt_id: null, note_prompt_by: null }).eq('id', row.id);
   // журнал: запись в order_edits по каждому заказу точки (только когда менялся текст комментария)
-  const who = `${msg.from?.username ? `@${msg.from.username}` : msg.from?.id} (Telegram, группа курьера)`;
+  const whoLog = `${byWho} (Telegram, группа курьера)`;
   if (ids.length && raw) {
     const { data: days } = await db.from('order_days').select('id, order_id, delivery_date').in('id', ids);
     const orderIds = [...new Set((days ?? []).map((d: any) => d.order_id))];
@@ -671,7 +714,7 @@ export async function applyNote(db: any, msg: any): Promise<boolean> {
       const { data: o } = await db.from('orders').select('total').eq('id', oid).maybeSingle();
       const { data: all } = await db.from('order_days').select('qty').eq('order_id', oid);
       const q = (all ?? []).reduce((n: number, x: any) => n + (Number(x.qty) || 0), 0);
-      await db.from('order_edits').insert({ order_id: oid, created_by_email: who, old_total: o?.total ?? 0, new_total: o?.total ?? 0, old_portions: q, new_portions: q, kind: 'courier_note', changes: { note_from: prevNote, note_to: note, date: (days ?? []).find((d: any) => d.order_id === oid)?.delivery_date ?? null } });
+      await db.from('order_edits').insert({ order_id: oid, created_by_email: whoLog, old_total: o?.total ?? 0, new_total: o?.total ?? 0, old_portions: q, new_portions: q, kind: 'courier_note', changes: { note_from: prevNote, note_to: note, date: (days ?? []).find((d: any) => d.order_id === oid)?.delivery_date ?? null } });
     }
   }
   // сообщение точки остаётся на месте: правим текст (строка комментария, ссылка на фото + превью), прежние отметки/кнопки сохраняются; «Маршрут изменён» не шлём
@@ -693,11 +736,20 @@ export async function applyNote(db: any, msg: any): Promise<boolean> {
   return true;
 }
 
-const PHOTO_BUCKET = 'courier-photos';
+/** Клиент и точка сообщения маршрута: из полей строки (c_*), у старых строк — по заказу первой доставки точки. null — не определить (тогда комментарий остаётся только в сообщении). */
+async function identOf(db: any, row: any): Promise<Who | null> {
+  if ((row.c_nick || row.c_phone) && row.c_lat != null && row.c_lng != null) return { nick: row.c_nick ?? null, phone: row.c_phone ?? null, lat: Number(row.c_lat), lng: Number(row.c_lng) };
+  const id = (row.day_ids ?? [])[0];
+  if (!id) return null;
+  const { data } = await db.from('order_days').select('orders(telegram, phone, lat, lng)').eq('id', id).maybeSingle();
+  const o = (data as any)?.orders;
+  return o ? { nick: normNick(o.telegram), phone: normPhone(o.phone), lat: o.lat ?? null, lng: o.lng ?? null } : null;
+}
+
 /** Скачать фото из Telegram и сохранить в публичный бакет под случайным именем. Токен бота есть только в запросе скачивания (на сервере), в сохранённую ссылку не попадает. null — не удалось. */
-async function savePhoto(db: any, fileId: string): Promise<string | null> {
+async function savePhoto(db: any, size: { file_id: string }): Promise<string | null> {
   try {
-    const f: any = await tg('getFile', { file_id: fileId });
+    const f: any = await tg('getFile', { file_id: size.file_id });
     const path = f?.result?.file_path;
     if (!f.ok || !path) return null;
     const dl = await fetch(`https://api.telegram.org/file/bot${Deno.env.get('TELEGRAM_BOT_TOKEN')}/${path}`, { signal: AbortSignal.timeout(20_000) });
@@ -717,12 +769,6 @@ async function savePhoto(db: any, fileId: string): Promise<string | null> {
     return null;
   }
 }
-/** Удалить прежний файл фото (новое фото заменяет старое). */
-async function removePhoto(db: any, url: string): Promise<void> {
-  const name = url.split(`/${PHOTO_BUCKET}/`)[1];
-  if (name) await db.storage.from(PHOTO_BUCKET).remove([decodeURIComponent(name)]);
-}
-
 /** ТЕСТ в самой группе: две выдуманные точки (получатель — тот, чей ник передан), без реальных заказов: day_ids пусты, is_test = true, сверка маршрута и отчёты их не видят. */
 export async function sendTestPoints(db: any, nick: string): Promise<{ ids: number[] }> {
   const chat = Deno.env.get('COURIER_CHAT_ID') ?? '';
@@ -758,15 +804,17 @@ export async function sendTestDm(db: any, date: string, username: string, only =
     if (r.ok && String(r.result?.username ?? '').toLowerCase() === username.toLowerCase()) chatId = Number(id);
   }
   if (!chatId || String(chatId) === (Deno.env.get('COURIER_CHAT_ID') ?? '')) return { ok: false, code: 'admin_chat_not_found' };
-  const rp = await plainDelivery(db, date, 'vi');
+  const rp = await plainDelivery(db, date, 'vi', true);
   if (!rp) return { ok: false, code: 'kitchen_missing' };
   await cleanupTestDm(db);
   const chat = String(chatId);
   let sent = 0;
-  const put = async (kind: Row['kind'], text: string, extra: { trip_no?: number; label?: string; nick?: string | null; lang?: string; keyboard?: boolean }) => {
-    const shown = `🧪 <b>TEST</b>\n${text}`;
-    const id = await insertRow(db, { date, kind, trip_no: extra.trip_no ?? null, label: extra.label ?? null, text: shown, day_ids: [], status: 'active', chat_id: chatId, lang: extra.lang ?? null, nick: extra.nick ?? null, is_test: true });
-    const r = await send(chat, 'sendMessage', { text: shown, parse_mode: 'HTML', disable_web_page_preview: true, ...(extra.keyboard ? { reply_markup: rowKeyboard({ id, nick: extra.nick ?? null, lang: extra.lang ?? null, marked_at: null }, 'url', 'vi') } : {}) });
+  const put = async (kind: Row['kind'], text: string, extra: { trip_no?: number; label?: string; nick?: string | null; lang?: string; keyboard?: boolean; ident?: Who; cnote?: StopMsg['cnote'] }) => {
+    const cn = extra.keyboard ? extra.cnote : undefined; // сохранённый комментарий/фото клиента (в тесте — только тестовые записи)
+    const base = `🧪 <b>TEST</b>\n${text}`;
+    const id = await insertRow(db, { date, kind, trip_no: extra.trip_no ?? null, label: extra.label ?? null, text: base, day_ids: [], status: 'active', chat_id: chatId, lang: extra.lang ?? null, nick: extra.nick ?? null, is_test: true, note: cn?.note ?? null, note_vi: cn?.note_vi ?? null, photo_url: cn?.photo_url ?? null, c_nick: extra.ident?.nick ?? null, c_phone: extra.ident?.phone ?? null, c_lat: extra.ident?.lat ?? null, c_lng: extra.ident?.lng ?? null });
+    const shown = renderText({ text: base, note: cn?.note, note_vi: cn?.note_vi, photo_url: cn?.photo_url }, 'vi');
+    const r = await send(chat, 'sendMessage', { text: shown, parse_mode: 'HTML', ...lp({ photo_url: cn?.photo_url }), ...(extra.keyboard ? { reply_markup: rowKeyboard({ id, nick: extra.nick ?? null, lang: extra.lang ?? null, marked_at: null, note: cn?.note, photo_url: cn?.photo_url }, 'url', 'vi') } : {}) });
     if (!r.ok) throw new Error(`send failed: ${r.description}`);
     await db.from('courier_route_msgs').update({ message_id: r.result.message_id }).eq('id', id);
     sent++;
@@ -776,9 +824,9 @@ export async function sendTestDm(db: any, date: string, username: string, only =
   if (!only) await put('day', rp.header, {});
   for (const t of rp.trips) {
     if (!only) await put('trip', t.text, { trip_no: t.no });
-    for (const s of t.stops) if (want(s.title)) await put('stop', s.title, { trip_no: t.no, label: s.label, nick: s.nick, lang: s.lang, keyboard: true });
+    for (const s of t.stops) if (want(s.title)) await put('stop', s.title, { trip_no: t.no, label: s.label, nick: s.nick, lang: s.lang, keyboard: true, ident: s.ident, cnote: s.cnote });
   }
-  for (const s of rp.noPoint) if (want(s.title)) await put('stop', s.title, { label: s.label, nick: s.nick, lang: s.lang, keyboard: true });
+  for (const s of rp.noPoint) if (want(s.title)) await put('stop', s.title, { label: s.label, nick: s.nick, lang: s.lang, keyboard: true, ident: s.ident, cnote: s.cnote });
   for (const s of rp.taxi) if (want(s.title)) await put('stop', s.title, { label: s.label, nick: s.nick, lang: s.lang });
   return { ok: true, sent };
 }
@@ -789,6 +837,12 @@ export async function cleanupTestDm(db: any): Promise<{ rows: number; messages: 
   const { data } = await db.from('courier_route_msgs').select('*').eq('is_test', true);
   const rows = ((data ?? []) as Row[]).filter((r) => Number(r.chat_id) !== group);
   let messages = 0;
+  // тестовые записи клиентов (комментарии/фото, сохранённые в тесте) — вместе с файлами
+  const { data: tn } = await db.from('courier_client_notes').select('id, photo_url').eq('is_test', true);
+  for (const n of (tn ?? []) as any[]) {
+    if (n.photo_url) await removePhoto(db, n.photo_url);
+    await db.from('courier_client_notes').delete().eq('id', n.id);
+  }
   for (const r of rows) {
     const ids = [...new Set([r.message_id, r.note_prompt_id, ...(r.extra_msg_ids ?? [])].filter((x): x is number => !!x))];
     for (const id of ids) {
