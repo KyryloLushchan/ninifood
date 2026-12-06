@@ -37,7 +37,7 @@ export async function translatePair(comment: string | null, hotel: string | null
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
-        reasoning_effort: 'minimal',
+        reasoning_effort: /^gpt-5\./.test(model) ? 'none' : 'minimal', // у gpt-5.x нет «minimal» (минимум — none), у gpt-5 — minimal
         response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: JSON.stringify(need) }],
       }),
