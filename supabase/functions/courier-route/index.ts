@@ -30,10 +30,12 @@ Deno.serve(async (req) => {
 
   let action: 'sync' | 'publish' | 'republish' | 'refresh' | 'purge' | 'preview' | 'test_dm' | 'test_dm_clear' = 'sync';
   let username = '';
+  let only = '';
   let date = todayISO();
   try {
     const b = await req.json();
     if (b?.action === 'publish' || b?.action === 'republish' || b?.action === 'sync' || b?.action === 'refresh' || b?.action === 'purge' || b?.action === 'preview' || b?.action === 'test_dm' || b?.action === 'test_dm_clear') action = b.action;
+    if (typeof b?.order === 'string' && /^NF-\d{1,8}$/.test(b.order)) only = b.order;
     if (typeof b?.username === 'string') username = b.username.replace(/^@/, '').slice(0, 64);
     if (typeof b?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date)) date = b.date;
   } catch { /* по умолчанию — сверка на сегодня */ }
@@ -45,7 +47,7 @@ Deno.serve(async (req) => {
   };
   try {
     if (action === 'preview') return json({ ok: true, date, preview: await previewRoute(db, date) }); // только тексты, без отправки и записи
-    if (action === 'test_dm') return json(await sendTestDm(db, date, username)); // тест в личном чате админа (не в группе)
+    if (action === 'test_dm') return json(await sendTestDm(db, date, username, only)); // тест в личном чате админа (не в группе)
     if (action === 'test_dm_clear') return json({ ok: true, ...(await cleanupTestDm(db)) });
     if (action === 'sync') return json(await syncRoute(db, date));
     if (action === 'purge') return json({ ok: true, ...(await purgeObsolete(db, [date])) }); // удалить из группы все «❌ Неактуально» за дату

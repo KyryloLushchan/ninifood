@@ -4,6 +4,7 @@
 import { nowDanang, syncFrozen, todayISO as todayISOLocal } from './dates.ts';
 import { cashDue, handle, hrefAmp, kmText, mergeSameClient, taxiLine, paidLine, portions, tripLinks, type ReportDelivery } from './courier-report.ts';
 import { loadDayPlan, loadDayRows } from './day-plan.ts';
+import { fillMissing, trSrc } from './translate.ts';
 import { mapUrl, money, phoneText } from './order-text.ts';
 import { labelRu } from './dates.ts';
 import { ETA_CHOICES, VI, clFor, clOf, getBtns, labelVi, loadCL, type CL } from './courier-i18n.ts';
@@ -104,17 +105,21 @@ function stopBodyRu(d: ReportDelivery): { head: string; headShown: string; body:
   return { head: `${esc(handle(d.telegram))} · ${esc(d.order_number)}`, headShown: `${esc(d.order_number)} · ${esc(handle(d.telegram))}`, body: lines.join('\n'), sigBody };
 }
 
+/** Адрес для курьера-вьетнамца: «Вьетнам» → «Việt Nam». */
+const viAddr = (a: string) => a.replace(/Вьетнам/g, 'Việt Nam');
+
 /** Вьетнамский вариант точки: первой строкой — порции жирным; «🛑 Thu tiền mặt» (наличные) и «🟡 Dụng cụ ăn» (приборы). Подпись `sigBody`/`head` — прежняя (русская): смена языка точку «изменённой» не делает. */
 function stopBodyVi(d: ReportDelivery): { head: string; headShown: string; body: string; sigBody: string; first: string } {
   const ru = stopBodyRu(d);
   const due = cashDue(d);
-  const addr = esc(d.address);
+  const addr = esc(viAddr(d.address));
   const url = mapUrl(d.lat, d.lng, d.place_id);
   const lines: string[] = [];
   if (d.status === 'new') lines.push(`⏳ <b>${VI.notConfirmed}</b>`);
   lines.push(`📍 ${url ? `<a href="${hrefAmp(url)}">${addr}</a>` : addr}`);
-  const comment = d.comment && !/^[\s\-–—.]*$/.test(d.comment) ? d.comment : null;
-  const extra = [d.hotel ? `🏨 ${esc(d.hotel)}` : '', comment ? `💬 ${esc(comment.length > 300 ? `${comment.slice(0, 297)}…` : comment)}` : ''].filter(Boolean);
+  const cm = d.commentVi ?? d.comment;
+  const comment = cm && !/^[\s\-–—.]*$/.test(cm) ? cm : null;
+  const extra = [(d.hotelVi ?? d.hotel) ? `🏨 ${esc((d.hotelVi ?? d.hotel)!)}` : '', comment ? `💬 ${esc(comment.length > 300 ? `${comment.slice(0, 297)}…` : comment)}` : ''].filter(Boolean);
   if (extra.length) lines.push(extra.join(' · '));
   if (d.phone) lines.push(`📞 ${esc(phoneText(d.phone))}`);
   if (!nickOf(d.telegram)) lines.push(`⚠️ ${VI.noTelegram}`);
@@ -134,7 +139,7 @@ const tripLinksVi = (t: Parameters<typeof tripLinks>[0]) =>
 /** Такси для курьера на вьетнамском. */
 const taxiLineVi = (d: ReportDelivery) => {
   const url = mapUrl(d.lat, d.lng, d.place_id);
-  const addr = esc(d.address);
+  const addr = esc(viAddr(d.address));
   const due = cashDue(d);
   return [
     `🚕 <b>${VI.taxi}:</b> ${esc(handle(d.telegram))}`,
@@ -274,13 +279,22 @@ interface Row {
 }
 
 const plainDelivery = async (db: any, date: string, forceCl?: CL) => {
+  const cl = forceCl ?? (await clOf(db, date));
+  if (cl === 'vi') await fillTranslations(db, date); // запасной путь: перевод должен быть сделан при создании/правке заказа, здесь — только дозаполнение
   const day = await loadDayRows(db, date);
   if (day.error) throw new Error(day.error);
   const p = await loadDayPlan(db, date, day.rows);
   if (!p.kitchen) return null;
   const plan = planDay(p.deliveries, { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty, taxi: (d) => d.taxi === true }, p.kitchen, p.couriers, p.trip, p.override);
-  return buildRoutePlan(date, plan, p.couriers, forceCl ?? (await clOf(db, date)));
+  return buildRoutePlan(date, plan, p.couriers, cl);
 };
+
+/** Заказы дня без актуального перевода комментария/отеля — переводим (при сбое показываем оригинал). */
+async function fillTranslations(db: any, date: string): Promise<void> {
+  const { data } = await db.from('order_days').select('orders!inner(id, comment, hotel, tr_src, status)').eq('delivery_date', date).in('orders.status', ['new', 'confirmed', 'delivered']);
+  const ids = [...new Set(((data ?? []) as any[]).map((r) => r.orders).filter((o) => o.tr_src !== trSrc(o.comment, o.hotel)).map((o) => o.id as string))];
+  if (ids.length) await fillMissing(db, ids);
+}
 
 /** Тексты маршрута дня (шапка, рейсы, точки) без отправки и записи в БД — проверка (action «preview»). null — нет координат кухни. */
 export async function previewRoute(db: any, date: string) {
@@ -676,7 +690,7 @@ export async function sendTestPoints(db: any, nick: string): Promise<{ ids: numb
  * «Đã giao» отмечает только тестовую строку, комментарий не уходит в заказ, «Đã đến nơi» просто открывает чат клиента с текстом. Сверка/публикация маршрута тестовые строки не видят.
  * Чат админа находим по username среди ADMIN_TG_IDS (бот не может писать тому, кто его не запускал).
  */
-export async function sendTestDm(db: any, date: string, username: string): Promise<{ ok: boolean; code?: string; sent?: number }> {
+export async function sendTestDm(db: any, date: string, username: string, only = ''): Promise<{ ok: boolean; code?: string; sent?: number }> {
   const ids = (Deno.env.get('ADMIN_TG_IDS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   let chatId: number | null = null;
   for (const id of ids) {
@@ -698,13 +712,14 @@ export async function sendTestDm(db: any, date: string, username: string): Promi
     sent++;
     await sleep(pace());
   };
-  await put('day', rp.header, {});
+  const want = (title: string) => !only || title.includes(only); // only — номер заказа: отправить только его точку (проверка одного заказа)
+  if (!only) await put('day', rp.header, {});
   for (const t of rp.trips) {
-    await put('trip', t.text, { trip_no: t.no });
-    for (const s of t.stops) await put('stop', s.title, { trip_no: t.no, label: s.label, nick: s.nick, lang: s.lang, keyboard: true });
+    if (!only) await put('trip', t.text, { trip_no: t.no });
+    for (const s of t.stops) if (want(s.title)) await put('stop', s.title, { trip_no: t.no, label: s.label, nick: s.nick, lang: s.lang, keyboard: true });
   }
-  for (const s of rp.noPoint) await put('stop', s.title, { label: s.label, nick: s.nick, lang: s.lang, keyboard: true });
-  for (const s of rp.taxi) await put('stop', s.title, { label: s.label, nick: s.nick, lang: s.lang });
+  for (const s of rp.noPoint) if (want(s.title)) await put('stop', s.title, { label: s.label, nick: s.nick, lang: s.lang, keyboard: true });
+  for (const s of rp.taxi) if (want(s.title)) await put('stop', s.title, { label: s.label, nick: s.nick, lang: s.lang });
   return { ok: true, sent };
 }
 

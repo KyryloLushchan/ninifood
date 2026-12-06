@@ -14,6 +14,9 @@ export interface ReportDelivery {
   lng?: number | null;
   hotel: string | null;
   comment: string | null;
+  /** Перевод на вьетнамский (точки курьера в режиме VI); нет перевода — показываем оригинал. */
+  hotelVi?: string | null;
+  commentVi?: string | null;
   payment_method: 'qr' | 'cash' | 'other';
   total: number;
   qty: number; // порции за этот день (order_days.qty)
@@ -82,6 +85,8 @@ export function mergeSameClient(items: ReportDelivery[]): ReportDelivery[] {
     if (g.length === 1) return g[0];
     const hotels = uniq(g.map((d) => d.hotel));
     const comments = uniq(g.map((d) => d.comment));
+    const hotelsVi = uniq(g.map((d) => d.hotelVi ?? d.hotel));
+    const commentsVi = uniq(g.map((d) => d.commentVi ?? d.comment));
     return {
       ...g[0],
       order_number: g.map((d) => d.order_number).join(' + '),
@@ -91,6 +96,8 @@ export function mergeSameClient(items: ReportDelivery[]): ReportDelivery[] {
       status: g.some((d) => d.status === 'new') ? ('new' as const) : g.every((d) => d.status === 'delivered') ? ('delivered' as const) : ('confirmed' as const),
       hotel: hotels.length ? hotels.join(' / ') : null,
       comment: comments.length ? comments.join(' / ') : null,
+      hotelVi: hotelsVi.length ? hotelsVi.join(' / ') : null,
+      commentVi: commentsVi.length ? commentsVi.join(' / ') : null,
       phone: g.find((d) => d.phone)?.phone ?? null,
       cashOverride: g.reduce((n, d) => n + cashDue(d), 0),
       subNotes: g.filter((d) => d.sub).map((d) => `${d.order_number}: день ${d.sub!.dayNo} из ${d.sub!.total}`),

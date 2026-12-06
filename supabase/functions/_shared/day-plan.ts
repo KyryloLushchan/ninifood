@@ -1,4 +1,5 @@
 // Данные и план дня для ночных сообщений (отчёт курьеру, порции кухне, маршрут в группу курьера): один источник, чтобы все три считали одно и то же.
+import { trSrc } from './translate.ts';
 import type { ReportDelivery } from './courier-report.ts';
 import { parseTripSettings, type RouteOverride, type TripSettings } from './trips.ts';
 import type { LatLng } from './route.ts';
@@ -10,7 +11,7 @@ const SETTING_KEYS = ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capa
 export async function loadDayRows(db: any, date: string): Promise<{ error: string | null; rows: any[] }> {
   const { data, error } = await db
     .from('order_days')
-    .select('id, qty, delivered, courier_marked_at, orders!inner(id, order_number, type, status, taxi, telegram, phone, address, place_id, lat, lng, hotel, comment, payment_method, total, cutlery, lang, order_days(delivery_date, delivered))')
+    .select('id, qty, delivered, courier_marked_at, orders!inner(id, order_number, type, status, taxi, telegram, phone, address, place_id, lat, lng, hotel, comment, comment_vi, hotel_vi, tr_src, payment_method, total, cutlery, lang, order_days(delivery_date, delivered))')
     .eq('delivery_date', date)
     .in('orders.status', ['new', 'confirmed', 'delivered']);
   if (error) return { error: error.message as string, rows: [] };
@@ -60,6 +61,9 @@ export async function loadDayPlan(db: any, date: string, rows: any[], couriersOv
       lng: o.lng,
       hotel: o.hotel,
       comment: o.comment,
+      // вьетнамский перевод (для точек курьера в режиме VI) — только если сделан с текущего текста; иначе показываем оригинал
+      hotelVi: o.tr_src === trSrc(o.comment, o.hotel) ? o.hotel_vi : null,
+      commentVi: o.tr_src === trSrc(o.comment, o.hotel) ? o.comment_vi : null,
       payment_method: o.payment_method,
       total: o.total,
       cutlery: o.cutlery === true,
