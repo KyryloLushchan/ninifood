@@ -17,10 +17,6 @@ export interface ReportDelivery {
   /** Перевод на вьетнамский (точки курьера в режиме VI); нет перевода — показываем оригинал. */
   hotelVi?: string | null;
   commentVi?: string | null;
-  /** Постоянный комментарий/фото курьера к клиенту и точке (courier_client_notes). */
-  cNote?: string | null;
-  cNoteVi?: string | null;
-  cPhoto?: string | null;
   payment_method: 'qr' | 'cash' | 'other';
   total: number;
   qty: number; // порции за этот день (order_days.qty)
@@ -100,9 +96,6 @@ export function mergeSameClient(items: ReportDelivery[]): ReportDelivery[] {
       status: g.some((d) => d.status === 'new') ? ('new' as const) : g.every((d) => d.status === 'delivered') ? ('delivered' as const) : ('confirmed' as const),
       hotel: hotels.length ? hotels.join(' / ') : null,
       comment: comments.length ? comments.join(' / ') : null,
-      cNote: g.find((d) => d.cNote)?.cNote ?? null,
-      cNoteVi: g.find((d) => d.cNote)?.cNoteVi ?? null,
-      cPhoto: g.find((d) => d.cPhoto)?.cPhoto ?? null,
       hotelVi: hotelsVi.length ? hotelsVi.join(' / ') : null,
       commentVi: commentsVi.length ? commentsVi.join(' / ') : null,
       phone: g.find((d) => d.phone)?.phone ?? null,

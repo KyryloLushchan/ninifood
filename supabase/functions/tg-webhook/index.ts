@@ -78,7 +78,7 @@ Deno.serve(async (req) => {
   if (chat?.type === 'private') {
     await handlePrivateStart(update.message);
     // личка игнорируется, кроме теста точек курьера у админа: нажатия кнопок маршрута и ответ на вопрос про комментарий (дальше проверяется, что точка тестовая и чат тот же)
-    const courierTest = (update.callback_query && /^(d|u|a|h|p|s|k|n|m|x):\d+/.test(update.callback_query.data ?? '')) || !!update.message?.reply_to_message;
+    const courierTest = (update.callback_query && /^(d|u|a|h|p|s|k|n|m):\d+/.test(update.callback_query.data ?? '')) || !!update.message?.reply_to_message;
     if (!courierTest) return ok();
   } else if (chat) {
     if (!ours.has(String(chat.id))) {
@@ -127,7 +127,7 @@ Deno.serve(async (req) => {
   }
 
   // Кнопки маршрута в группе курьера (d/u — доставлено/отмена, a/s — запасной режим «Заказ прибыл»/«Через сколько буду», n — комментарий): по Telegram id; пишут только отметки курьера, статус заказа не меняют.
-  const cm = /^(d|u|a|h|p|s|k|n|m|x):(\d+)(?::(\d+))?$/.exec(cb.data ?? '');
+  const cm = /^(d|u|a|h|p|s|k|n|m):(\d+)(?::(\d+))?$/.exec(cb.data ?? '');
   if (cm) {
     const viToast = (await loadCL(db)).lang === 'vi'; // всплывающие ответы курьеру — на его языке
     const uid = String(cb.from?.id);
@@ -141,12 +141,6 @@ Deno.serve(async (req) => {
     const log = (allowed: boolean, result: string) => db.from('courier_button_log').insert({ row_id: rowId, action: cm[1], user_id: cb.from?.id ?? null, username: cb.from?.username ?? null, allowed, result });
     const acc = await courierAccess();
     if (!acc.canButtons(uid)) {
-      await log(false, 'Нет прав');
-      await answer(viToast ? VI.toast.noRights : 'Нет прав');
-      return ok();
-    }
-    if (cm[1] === 'x' && !acc.canNote(uid)) {
-      // «🗑 Удалить» комментарий/фото клиента — те же права, что у «📝 Комментарий»
       await log(false, 'Нет прав');
       await answer(viToast ? VI.toast.noRights : 'Нет прав');
       return ok();
