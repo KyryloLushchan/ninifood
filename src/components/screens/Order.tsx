@@ -62,7 +62,7 @@ export function Order() {
 /** Недели Пн–Вс, 7 колонок; воскресенье — неактивная ячейка «вихідний». Дней вне списка `days` — пустые ячейки. */
 function WeekGrid({ days, closedDays = [], isSelected, onToggle }: { days: string[]; closedDays?: string[]; isSelected: (d: string) => boolean; onToggle: (d: string) => void }) {
   const { t, lang } = useI18n();
-  const { today, isVip } = useApp();
+  const { today, todayOpen } = useApp();
   const weeks = new Map<string, string[]>();
   const closedSet = new Set(closedDays);
   for (const d of [...days, ...closedDays].sort()) {
@@ -84,8 +84,8 @@ function WeekGrid({ days, closedDays = [], isSelected, onToggle }: { days: strin
                 if (d && closedSet.has(d)) return <DayChip key={i} weekday={weekdayShort(d, lang)} date={ddmm(d)} selected={false} dayOff={t('calendar.closed')} onClick={() => {}} />; // «Закрытый день»: серый, не выбирается
                 if (d) return <DayChip key={i} weekday={weekdayShort(d, lang)} date={ddmm(d)} selected={isSelected(d)} onClick={() => onToggle(d)} />;
                 const iso = addDays(monday, i);
-                // Сегодня обычным клиентам недоступно — серая ячейка (VIP выбирает сегодня как обычный день).
-                return iso === today && !isVip ? <DayChip key={i} weekday={weekdayShort(iso, lang)} date={ddmm(iso)} selected={false} dayOff={t('calendar.today')} onClick={() => {}} /> : <div key={i} />;
+                // Сегодня после 09:00 (Дананг) недоступно — серая ячейка (до 09:00 и у VIP — обычный день).
+                return iso === today && !todayOpen ? <DayChip key={i} weekday={weekdayShort(iso, lang)} date={ddmm(iso)} selected={false} dayOff={t('calendar.today')} onClick={() => {}} /> : <div key={i} />;
               })}
               <DayChip weekday={weekdayShort(sunday, lang)} date={ddmm(sunday)} selected={false} dayOff={t('calendar.dayOff')} onClick={() => {}} />
             </div>

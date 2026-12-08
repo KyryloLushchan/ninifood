@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { BOOKABLE_DAYS, SUB_MIN_DAYS, SUB_WINDOW_DAYS } from '@/config/site';
 import { fetchMenu, type Menu } from '@/data/menu';
 import { useI18n, type Lang } from '@/i18n';
-import { addDays, isSunday, todayISO } from '@/lib/dates';
+import { addDays, isSunday, todayISO, todayOrderable } from '@/lib/dates';
 import { onceTotals, subTotals, type OrderType, type Totals } from '@/lib/pricing';
 import { DEFAULT_SETTINGS, fetchSiteSettings, type SiteSettings } from '@/lib/site-settings';
 import { compressToJpeg } from '@/lib/compress-image';
@@ -65,6 +65,8 @@ interface AppValue {
   discount: number;
   /** VIP (только для показа календаря; право на сегодняшний день проверяет send-order по JWT). */
   isVip: boolean;
+  /** Сегодняшний день доступен для заказа: до 09:00 по Дананг-времени (или VIP). Дальше сегодня — серая ячейка. */
+  todayOpen: boolean;
   /** Открыть экран входа/регистрации; после успеха или «назад» вернёмся на текущий экран. */
   openAuth: () => void;
   closeAuth: () => void;
@@ -154,6 +156,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [phoneKept, setPhoneKept] = useState(false);
   const [screen, setScreen] = useState<Screen>('home');
   const [today, setToday] = useState<string | null>(null);
+  const [cutoffOpen, setCutoffOpen] = useState(() => todayOrderable()); // до 09:00 (Дананг) сегодня можно заказать; проверяется раз в 30 с
   const [menu, setMenu] = useState<Menu>({});
   const [menuLoaded, setMenuLoaded] = useState(false);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
@@ -254,8 +257,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const q = new URLSearchParams(window.location.search);
     const snap = q.has('d') || q.has('r') || window.location.hash === '#subscription' ? null : loadOrderState();
     if (snap) {
-      const tomorrow = addDays(todayISO(), 1);
-      const keep = (xs: string[]) => xs.filter((x) => x >= tomorrow && !isSunday(x)); // прошедшие дни убираем
+      const firstDay = addDays(todayISO(), todayOrderable() ? 0 : 1); // до 09:00 сегодня ещё можно
+      const keep = (xs: string[]) => xs.filter((x) => x >= firstDay && !isSunday(x)); // прошедшие дни убираем
       const once = keep(snap.onceDays);
       const sub = snap.subDays ? keep(snap.subDays) : null;
       const daysOk = snap.orderType === 'sub' ? (sub ?? []).length >= SUB_MIN_DAYS || sub === null : once.length >= 1;
@@ -292,8 +295,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
     if (!DRAFT_ID_RE.test(id)) return stale();
     void fetchDraft(id).then((d) => {
-      const tomorrow = addDays(todayISO(), 1);
-      const days = d ? d.days.filter((x) => x >= tomorrow && !isSunday(x)) : [];
+      const firstDay = addDays(todayISO(), todayOrderable() ? 0 : 1);
+      const days = d ? d.days.filter((x) => x >= firstDay && !isSunday(x)) : [];
       if (!d || days.length < (d.type === 'subscription' ? SUB_MIN_DAYS : 1)) return stale();
       draftIdRef.current = id;
       if (d.type === 'subscription') {
@@ -345,9 +348,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const next = todayISO();
       return prev === next ? prev : next;
     });
-    sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => document.removeEventListener('visibilitychange', sync);
+    const syncCutoff = () => setCutoffOpen(todayOrderable());
+    const tick = () => { sync(); syncCutoff(); };
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    const id = window.setInterval(tick, 30_000);
+    return () => {
+      document.removeEventListener('visibilitychange', tick);
+      window.clearInterval(id);
+    };
   }, []);
 
   useEffect(() => {
@@ -365,20 +374,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Доступные дни — по календарю (не сегодня, не воскресенье), независимо от наличия меню.
   const lastDay = siteSettings.lastDeliveryDate; // «Последний день доставки» (админка → Настройки): дни позже не показываем
+  const todayOpen = isVip || cutoffOpen; // сегодня доступно: VIP всегда, остальные — до 09:00 по Дананг-времени
   const closedKey = siteSettings.closedDays.join(',');
   const closed = useMemo(() => new Set(closedKey ? closedKey.split(',') : []), [closedKey]); // «Закрытые дни»
   const closedInWindow = useMemo(() => {
     if (!today) return [];
-    const from = addDays(today, isVip ? 0 : 1);
+    const from = addDays(today, todayOpen ? 0 : 1);
     const to = addDays(from, SUB_WINDOW_DAYS - 1);
     return [...closed].filter((d) => d >= from && d <= to && !isSunday(d) && (!lastDay || d <= lastDay)).sort();
-  }, [today, isVip, closed, lastDay]);
+  }, [today, todayOpen, closed, lastDay]);
   const availableDays = useMemo(
     () =>
       today
-        ? Array.from({ length: SUB_WINDOW_DAYS }, (_, i) => addDays(today, i + (isVip ? 0 : 1))).filter((d) => !isSunday(d) && !closed.has(d) && (!lastDay || d <= lastDay))
+        ? Array.from({ length: SUB_WINDOW_DAYS }, (_, i) => addDays(today, i + (todayOpen ? 0 : 1))).filter((d) => !isSunday(d) && !closed.has(d) && (!lastDay || d <= lastDay))
         : [],
-    [today, isVip, lastDay, closed],
+    [today, todayOpen, lastDay, closed],
   );
   const bookableDays = useMemo(() => availableDays.slice(0, BOOKABLE_DAYS), [availableDays]);
   const nearestDay = availableDays[0] ?? null;
@@ -388,9 +398,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const subscriptionDays = useMemo(
     () =>
       today
-        ? Array.from({ length: SUB_WINDOW_DAYS }, (_, i) => addDays(today, i + (isVip ? 0 : 1))).filter((d) => !isSunday(d) && !closed.has(d) && (!lastDay || d <= lastDay))
+        ? Array.from({ length: SUB_WINDOW_DAYS }, (_, i) => addDays(today, i + (todayOpen ? 0 : 1))).filter((d) => !isSunday(d) && !closed.has(d) && (!lastDay || d <= lastDay))
         : [],
-    [today, isVip, lastDay, closed],
+    [today, todayOpen, lastDay, closed],
   );
   // Подписка — от 5 дней, но если до последнего дня доставки осталось меньше — достаточно оставшихся (минимум 1).
   const subMinDays = Math.max(1, Math.min(SUB_MIN_DAYS, subscriptionDays.length));
@@ -601,6 +611,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     go,
     customer,
     isVip,
+    todayOpen,
     discount,
     openAuth,
     closeAuth,

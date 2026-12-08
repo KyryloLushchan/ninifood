@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsFor } from '../_shared/cors.ts';
-import { addDays, isSunday, todayISO } from '../_shared/dates.ts';
+import { addDays, isSunday, todayISO, todayOrderable } from '../_shared/dates.ts';
 import { loadLastDay } from '../_shared/last-day.ts';
 import { loadClosedDays } from '../_shared/closed-days.ts';
 import { ordersPaused } from '../_shared/orders-paused.ts';
@@ -125,16 +125,16 @@ Deno.serve(async (req) => {
   if (!address) return json({ ok: false, code: 'address_required' }, 400);
   if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return json({ ok: false, code: 'bad_portions' }, 400);
 
-  // Окно с сегодняшнего дня (VIP видит сегодня); точную проверку по правам всё равно делает send-order.
+  // Окно: с сегодняшнего дня до 09:00 по Дананг-времени, после — с завтра (черновик — без входа, VIP не различаем; точную проверку по правам делает send-order).
   const today = todayISO();
   const closed = await loadClosedDays(db);
   const lastDay = await loadLastDay(db);
-  const window = Array.from({ length: WINDOW_DAYS }, (_, i) => addDays(today, i)).filter((d) => !isSunday(d) && !closed.has(d) && (!lastDay || d <= lastDay));
+  const window = Array.from({ length: WINDOW_DAYS }, (_, i) => addDays(today, i + (todayOrderable() ? 0 : 1))).filter((d) => !isSunday(d) && !closed.has(d) && (!lastDay || d <= lastDay));
   const allowed = new Set(window);
   const days: string[] = Array.isArray(p.days) ? [...new Set<string>(p.days.map(String))].sort() : [];
   if (days.length < 1 || days.length > WINDOW_DAYS || !days.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && allowed.has(d))) return json({ ok: false, code: 'bad_days' }, 400);
-  if (type === 'single' && days.length > BOOKABLE_DAYS + 1) return json({ ok: false, code: 'bad_days' }, 400);
-  if (type === 'subscription' && days.length < Math.min(SUB_MIN_DAYS, window.filter((d) => d > today).length)) return json({ ok: false, code: 'bad_days' }, 400);
+  if (type === 'single' && !days.every((d) => window.slice(0, BOOKABLE_DAYS).includes(d))) return json({ ok: false, code: 'bad_days' }, 400);
+  if (type === 'subscription' && days.length < Math.min(SUB_MIN_DAYS, window.length)) return json({ ok: false, code: 'bad_days' }, 400);
 
   const geoOk = inDanang(Number(p.lat), Number(p.lng));
   const payload = {

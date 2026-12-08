@@ -24,7 +24,7 @@ export const ua: Record<TKey, string> = {
   'dish.approx': 'Значення приблизні',
   'photo.hero': 'фото: обід із 4 страв на столі',
   'photo.dish': 'фото страви',
-  'home.heroTitle': 'Замовте сьогодні — привеземо завтра',
+  'home.heroTitle': 'Замовлення на сьогодні — до 9:00',
   'home.heroText': 'Домашній обід із 4 страв: суп, основне, салат і десерт',
   'home.heroCta': 'Замовити на {day}',
   'home.menuTitle': 'Меню на тиждень',

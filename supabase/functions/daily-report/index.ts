@@ -6,7 +6,7 @@ import { publishRoute } from '../_shared/courier-route.ts';
 import { loadDayPlan, loadDayRows } from '../_shared/day-plan.ts';
 import { datedNoteHtml, loadSpecialNotes, routePlanFromRows, specialNoteLine } from '../_shared/client-notes.ts';
 import { hhmm, planDay } from '../_shared/trips.ts';
-import { isSunday, todayISO } from '../_shared/dates.ts';
+import { isSunday, todayISO, todayOrderable } from '../_shared/dates.ts';
 import { safeEqual } from '../_shared/security.ts';
 import { chatHint, esc, tg } from '../_shared/telegram.ts';
 import { errMsg } from '../_shared/redact.ts';
@@ -15,7 +15,9 @@ import { errMsg } from '../_shared/redact.ts';
 const DEFAULT_EXTRA_PORTIONS = 2;
 
 /**
- * Два сообщения: (1) курьеру в группу Orders, (2) порции для кухни в группу NiNi Ops (KITCHEN_CHAT_ID). Тело запроса `parts`: 'courier' | 'kitchen' (по умолчанию — оба, как у cron).
+ * Два сообщения: (1) курьеру в группу Orders, (2) порции для кухни в группу NiNi Ops (KITCHEN_CHAT_ID). Тело запроса `parts`: 'courier' | 'kitchen' (по умолчанию — оба).
+ * Расписание (заказы на сегодня принимаются до 09:00 Дананг): 00:00 — только кухня, `stage: 'prelim'` («(предварительно)», текст сохраняется в kitchen_prelim); 09:00 — оба сообщения + маршрут, `stage: 'final'` («(итог)», «Без изменений с 00:00», если текст не отличается от предварительного).
+ * `stage` без явного значения: сегодня до 09:00 — prelim, иначе final.
  * Отчёт для курьера в группу Orders: доставки на дату (по умолчанию сегодня по Дананг-времени) — подтверждённые и новые (⏳), рейсы по вместимости, ручное распределение дня (route_overrides). Порции кухне — по рейсам.
  * Доступ: заголовок x-cron-secret = CRON_SECRET (pg_cron) ИЛИ JWT админа (кнопка в админке).
  * verify_jwt выключен, потому что cron не имеет JWT, — проверка здесь.
@@ -46,6 +48,7 @@ Deno.serve(async (req) => {
   let date = todayISO();
   let couriersOverride: 1 | 2 | null = null;
   let parts: 'courier' | 'kitchen' | 'both' = 'both';
+  let stageIn: 'prelim' | 'final' | null = null;
   // dry_run (или dry): считает и возвращает тексты, но НИКОГДА не шлёт в Telegram, не публикует маршрут и ничего не пишет; работает с любыми parts. Все проверки — только так.
   let dry = false;
   try {
@@ -53,6 +56,7 @@ Deno.serve(async (req) => {
     if (typeof body?.date === 'string') date = body.date;
     if (body?.couriers === 1 || body?.couriers === 2) couriersOverride = body.couriers;
     if (body?.parts === 'courier' || body?.parts === 'kitchen') parts = body.parts;
+    if (body?.stage === 'prelim' || body?.stage === 'final') stageIn = body.stage;
     dry = body?.dry_run === true || body?.dry === true;
   } catch { /* без тела — сегодня, число курьеров из настроек */ }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ ok: false, code: 'bad_request' }, 400);
@@ -78,6 +82,7 @@ Deno.serve(async (req) => {
   const loadDay = () => loadDayRows(db, date);
   const loadPlan = (rows: any[]) => loadDayPlan(db, date, rows, couriersOverride);
 
+  const stageKind: 'prelim' | 'final' = stageIn ?? (date === todayISO() && todayOrderable() ? 'prelim' : 'final');
   const sendKitchen = async (rows: any[]) => {
     let portions = 0;
     let cutlery = 0;
@@ -117,15 +122,25 @@ Deno.serve(async (req) => {
     if (ntErr) console.error('daily-report kitchen notes failed:', ntErr.message);
     const notes = (nt ?? []).map((n: { text: string }) => String(n.text).trim()).filter(Boolean).map((t: string) => { const h = datedNoteHtml(t, rows, routePlan); return h ? { html: h } : t; });
     const special = (await loadSpecialNotes(db, rows, routePlan)).map(specialNoteLine); // постоянные комментарии клиентов; ошибка → без блока
-    const kitchenText = buildKitchenMessage(date, portions, EXTRA_PORTIONS, cutlery, trips, unplaced, notes, taxiQty, special);
-    if (dry) return { ok: true as const, dry: kitchenText };
+    const base = buildKitchenMessage(date, portions, EXTRA_PORTIONS, cutlery, trips, unplaced, notes, taxiQty, special); // без пометки этапа — им сравниваем предварительное и итог
+    let unchanged = false;
+    if (stageKind === 'final') {
+      const { data: pre } = await db.from('kitchen_prelim').select('text').eq('date', date).maybeSingle();
+      unchanged = !!pre && pre.text === base;
+    }
+    const kitchenText = buildKitchenMessage(date, portions, EXTRA_PORTIONS, cutlery, trips, unplaced, notes, taxiQty, special, { kind: stageKind, unchanged });
+    if (dry) return { ok: true as const, dry: kitchenText, stage: stageKind, unchanged };
     const res = await tgSend('sendMessage', { chat_id: kitchenChat, text: kitchenText, parse_mode: 'HTML', disable_web_page_preview: true });
     if (!res.ok) {
       console.error(`daily-report kitchen telegram failed for ${date}:`, res.description);
       await warnOrders(`Не удалось отправить порции в NiniFood Ops (${esc(String(res.description ?? 'ошибка Telegram'))}).${chatHint(res.description, 'KITCHEN_CHAT_ID')}`);
       return { ok: false as const, code: 'telegram_failed' };
     }
-    return { ok: true as const, portions, extra: EXTRA_PORTIONS, total: portions + EXTRA_PORTIONS, cutlery };
+    if (stageKind === 'prelim' && viaCron) {
+      const { error: snapErr } = await db.from('kitchen_prelim').upsert({ date, text: base, created_at: new Date().toISOString() });
+      if (snapErr) console.error('daily-report kitchen_prelim save failed:', snapErr.message); // без снимка итог просто не получит «Без изменений»
+    }
+    return { ok: true as const, portions, extra: EXTRA_PORTIONS, total: portions + EXTRA_PORTIONS, cutlery, stage: stageKind, unchanged };
   };
 
   const sendCourier = async (rows: any[]) => {
@@ -151,7 +166,7 @@ Deno.serve(async (req) => {
   }
   const courier = parts === 'kitchen' ? null : await sendCourier(day.rows);
   const kitchenRes = parts === 'courier' ? null : await sendKitchen(day.rows);
-  // Ночной запуск (cron, оба сообщения): сразу после отчёта — маршрут дня в группу курьера (точки с кнопкой «Доставлено»). Ручные кнопки админки маршрут не публикуют.
+  // Запуск 09:00 (cron, оба сообщения): сразу после отчёта — маршрут дня в группу курьера (точки с кнопкой «Доставлено»). Ручные кнопки админки маршрут не публикуют.
   let route: unknown = null;
   if (viaCron && parts === 'both' && courier?.ok && !dry) {
     try {

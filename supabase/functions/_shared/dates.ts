@@ -5,6 +5,11 @@ export const todayISO = (now = new Date()) => new Intl.DateTimeFormat('en-CA', {
 /** Час по Дананг-времени (0–23). */
 export const hourDanang = (now = new Date()) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }).format(now)) % 24;
 
+/** Приём заказов на сегодня — до этого часа по Дананг-времени (дальше сегодня недоступно, только со следующего дня; VIP — без ограничения). */
+export const ORDER_CUTOFF_HOUR = 9;
+/** Можно ли сейчас заказать на сегодня (до 09:00 по Дананг-времени). */
+export const todayOrderable = (now = new Date()): boolean => hourDanang(now) < ORDER_CUTOFF_HOUR;
+
 /** Сверка маршрута не трогает прошедшие дни и сегодняшний после 16:00 (Дананг): маршрут уже в работе, смена адреса в заказе его не пересобирает. */
 export const syncFrozen = (date: string, now = new Date()): boolean => {
   const today = todayISO(now);

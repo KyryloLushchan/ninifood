@@ -2,13 +2,13 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsFor } from '../_shared/cors.ts';
 import { loadSpecialNotes, routePlanFromRows, specialNoteLine } from '../_shared/client-notes.ts';
 import { loadDayPlan, loadDayRows } from '../_shared/day-plan.ts';
-import { isSunday, labelRu, todayISO } from '../_shared/dates.ts';
+import { isSunday, labelRu, todayISO, todayOrderable } from '../_shared/dates.ts';
 import { esc, tg } from '../_shared/telegram.ts';
 import { errMsg } from '../_shared/redact.ts';
 
 /**
- * Админка: постоянный комментарий клиента добавлен/изменён. Ночной отчёт «Порции на …» (00:00 Дананг) за сегодня уже ушёл,
- * поэтому если у клиента СЕГОДНЯ есть доставка — шлём пометку отдельным сообщением в NiniFood Ops (KITCHEN_CHAT_ID).
+ * Админка: постоянный комментарий клиента добавлен/изменён. Итоговый отчёт «Порции на …» за сегодня уходит в 09:00 (Дананг) и сам включает пометки,
+ * поэтому до 09:00 ничего не шлём (`before_final`); после 09:00, если у клиента СЕГОДНЯ есть доставка — шлём пометку отдельным сообщением в NiniFood Ops (KITCHEN_CHAT_ID).
  * Тело: { order_id }. Доступ: только админ (JWT). Нет доставки сегодня / воскресенье / нет комментария — ничего не отправляется.
  */
 Deno.serve(async (req) => {
@@ -29,6 +29,7 @@ Deno.serve(async (req) => {
 
   const date = todayISO();
   if (isSunday(date)) return json({ ok: true, skipped: 'sunday' });
+  if (todayOrderable()) return json({ ok: true, skipped: 'before_final' }); // итог в 09:00 заберёт пометку сам
   const chat = Deno.env.get('KITCHEN_CHAT_ID') ?? '';
   if (!chat) return json({ ok: false, code: 'kitchen_chat_missing' }, 500);
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });

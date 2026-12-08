@@ -46,13 +46,13 @@ function HeroCollage({ dishes }: { dishes?: { photo: string | null }[] }) {
 
 export function Home() {
   const { t, lang } = useI18n();
-  const { settings, today, menu, menuLoaded, bookableDays, nearestDay, startOnce, startSub, isVip, subscriptionDays, closedInWindow } = useApp();
+  const { settings, today, menu, menuLoaded, bookableDays, nearestDay, startOnce, startSub, todayOpen, subscriptionDays, closedInWindow } = useApp();
   const hours = { from: settings.deliveryFrom, to: settings.deliveryTo };
   const [tab, setTab] = useState<string | null>(null);
   const wide = useWide();
 
   // Сегодня (если есть меню, неактивно) + ближайшие доступные дни.
-  const menuDays = today ? [...(!isSunday(today) && !isVip ? [today] : []), ...bookableDays] : [];
+  const menuDays = today ? [...(!isSunday(today) && !todayOpen ? [today] : []), ...bookableDays] : [];
   // Вкладки: то же + «закрытые дни» на своих местах (серые, некликабельные)
   const lastBookable = bookableDays[bookableDays.length - 1];
   const closedTabs = closedInWindow.filter((d) => !!lastBookable && d <= lastBookable);
@@ -61,7 +61,7 @@ export function Home() {
   // Кнопка в hero следует за выбранной вкладкой дня; по умолчанию — ближайший доступный.
   const heroDay = active;
   // Карусель: по слайду на каждый день, кроме сегодняшнего (он есть только во вкладках, неактивный).
-  const slides = menuDays.filter((d) => d !== today || isVip);
+  const slides = menuDays.filter((d) => d !== today || todayOpen);
   const activeIdx = active ? slides.indexOf(active) : -1;
   const carouselRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -170,7 +170,7 @@ export function Home() {
         <div ref={tabsRef} className="flex gap-2 overflow-x-auto px-5 pb-1 lg:justify-center lg:px-10">
           {tabDays.map((d) => {
             const isClosed = closedTabs.includes(d);
-            const isToday = d === today && !isVip;
+            const isToday = d === today && !todayOpen;
             const on = d === active;
             return (
               <button

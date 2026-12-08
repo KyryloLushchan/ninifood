@@ -8,6 +8,16 @@ export function todayISO(now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: TIMEZONE }).format(now);
 }
 
+/** Приём заказов на сегодня — до этого часа по Дананг-времени (дальше сегодня недоступно, только со следующего дня). */
+export const ORDER_CUTOFF_HOUR = 9;
+
+/** Час по Дананг-времени (0–23). */
+export const hourDanang = (now: Date = new Date()): number =>
+  Number(new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, hour: '2-digit', hour12: false }).format(now)) % 24;
+
+/** Можно ли сейчас заказать на сегодня (до 09:00 по Дананг-времени). */
+export const todayOrderable = (now: Date = new Date()): boolean => hourDanang(now) < ORDER_CUTOFF_HOUR;
+
 const toUTC = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
 export function addDays(iso: string, n: number): string {

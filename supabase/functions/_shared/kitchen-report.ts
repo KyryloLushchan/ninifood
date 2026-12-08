@@ -12,12 +12,16 @@ export interface KitchenTrip {
  * trips — порции по рейсам (по курьерам; рейсы строятся и по неподтверждённым заказам, у них «⏳»): «🚚 Рейс 1 — 9 · Рейс 2 — 2 (⏳ 1)»;
  * unplaced — порции доставок без координат (в рейсы не входят).
  * taxi — порции заказов «Такси» (они в итоге уже учтены, но в рейсы не входят).
+ * stage — этап: 'prelim' (00:00, «(предварительно)») или 'final' (09:00, «(итог)»; unchanged → строка «Без изменений с 00:00»); без него — как раньше.
  * special — «Особые пометки» (постоянные комментарии клиентов, `_shared/client-notes.ts`): отдельный блок в самом конце.
  * notes — заметки кухне на эту дату (таблица kitchen_notes): по строке «📝 …» в конце; порции и заказы не меняют.
  */
-export function buildKitchenMessage(date: string, portions: number, extra: number, cutlery: number, trips?: KitchenTrip[][], unplaced = 0, notes: (string | { html: string })[] = [], taxi = 0, special: string[] = []): string {
+export function buildKitchenMessage(date: string, portions: number, extra: number, cutlery: number, trips?: KitchenTrip[][], unplaced = 0, notes: (string | { html: string })[] = [], taxi = 0, special: string[] = [], stage?: { kind: 'prelim' | 'final'; unchanged?: boolean }): string {
   const label = labelRu(date).replace(' ', ', ');
-  const lines = [`🍱 <b>Порции на ${label}: ${portions} + ${extra} = ${portions + extra}</b>`];
+  // stage: 00:00 — «предварительно» (заказы на сегодня принимаются до 09:00), 09:00 — «итог» (+ «без изменений», если с предварительного ничего не поменялось).
+  const mark = stage?.kind === 'prelim' ? ' (предварительно)' : stage?.kind === 'final' ? ' (итог)' : '';
+  const lines = [`🍱 <b>Порции на ${label}: ${portions} + ${extra} = ${portions + extra}${mark}</b>`];
+  if (stage?.kind === 'final' && stage.unchanged) lines.push('✅ Без изменений с 00:00');
   if (cutlery > 0) lines.push(`🍴 Приборов: ${cutlery}`);
   const fmt = (t: KitchenTrip, i: number) => `Рейс ${i + 1} — ${t.portions}${t.pending > 0 ? ` (⏳ ${t.pending})` : ''}`;
   if (trips && trips.length === 1) lines.push(`🚚 ${trips[0].map(fmt).join(' · ')}`);
