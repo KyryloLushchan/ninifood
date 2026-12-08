@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
     const seenOrders = new Set<string>();
     for (const r of rows) {
       portions += Number(r.qty) || 0;
-      if (r.orders?.cutlery === true && !seenOrders.has(r.orders.id)) cutlery += 1;
+      if (r.orders?.cutlery === true && !seenOrders.has(r.orders.id)) cutlery += Number(r.qty) || 0; // приборов = порции дня
       seenOrders.add(r.orders.id);
     }
     const { data: exs } = await db.from('settings').select('value').eq('key', 'extra_portions').maybeSingle();

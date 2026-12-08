@@ -105,7 +105,7 @@ ok(twice.length === 1 && /NF-1\d+ \+ NF-1\d+/.test(twice[0].text) && /Взять
 ok(stopMsgs.filter((m) => m.text.includes('Same House 5') && !m.text.includes('@twice')).length === 1 && stopMsgs.some((m) => /<b>\d+\.[12]<\/b>/.test(m.text)), 'другой клиент на том же адресе — отдельное сообщение (N.1 / N.2)');
 const firstE = stopMsgs.find((m) => m.text.includes('@east0'))!;
 console.log(strip(firstE.text).split('\n').map((l: string) => '    ' + l).join('\n'));
-ok(/🏨 Hotel Sun · 💬 позвонить за 10 мин/.test(firstE.text) && /🍽 2 порции · 🍴 приборы: да/.test(firstE.text) && /Взять наличными: <b>190 000 ₫<\/b>/.test(firstE.text) && /🕒 ≈ \d\d:\d\d$/.test(firstE.text) && /\+84 90 123 45 67/.test(firstE.text) && /<a href="https:\/\/www\.google\.com\/maps\/search/.test(firstE.text), 'формат точки: адрес-ссылка на карту, отель · комментарий, телефон, порции · приборы, наличные, время');
+ok(/🏨 Hotel Sun · 💬 позвонить за 10 мин/.test(firstE.text) && /🍽 2 порции · 🍴 Приборы: 2/.test(firstE.text) && /Взять наличными: <b>190 000 ₫<\/b>/.test(firstE.text) && /🕒 ≈ \d\d:\d\d$/.test(firstE.text) && /\+84 90 123 45 67/.test(firstE.text) && /<a href="https:\/\/www\.google\.com\/maps\/search/.test(firstE.text), 'формат точки: адрес-ссылка на карту, отель · комментарий, телефон, порции · приборы, наличные, время');
 ok(stopMsgs.some((m) => m.text.includes('✅ Оплачено')) && stopMsgs.every((m) => !/Итого|Сумма заказа|Скидк|total/i.test(m.text)), 'без сумм заказа и скидок («Оплачено» / «Взять наличными»)');
 ok(stopMsgs.find((m) => m.text.includes('@pending'))!.text.includes('⏳'), 'неподтверждённый заказ помечен ⏳');
 ok(stopMsgs.find((m) => m.text.includes('@nopoint'))!.text.includes('Без точки на карте'), 'доставка без координат — отдельное сообщение «Без точки на карте»');

@@ -29,10 +29,10 @@ console.log(kb.inline_keyboard.map((r: any[]) => r.map((b) => b.text).join(' | '
 const stop1 = vi.trips[0].stops.find((s) => s.title.includes('NF-1144'))!;
 ok(stop1.title.startsWith('<b>Số suất: 2</b>\n<b>'), 'порции — первой строкой и жирным');
 ok(stop1.title.includes('🛑 <b>Thu tiền mặt: 360 000 ₫</b>'), 'наличные: 🛑 + сумма');
-ok(stop1.title.includes('🟡 <b>Dụng cụ ăn: 1</b>'), 'приборы: 🟡, N из заказа (1 заказ с приборами, порций 2)');
+ok(stop1.title.includes('🟡 <b>Dụng cụ ăn: 2</b>'), 'приборы: 🟡, N = порции дня (порций 2 → 2)');
 ok(!vi.trips[0].stops.find((s) => s.title.includes('NF-1150'))!.title.includes('🟡'), 'без приборов — строки нет');
 const two = buildRoutePlan('2026-12-02', planDay([{ ...items[0], order_number: 'NF-1 + NF-2', cutlery: true, cutleryCount: 2 }], { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty }, K, 1, ST), 1, 'vi');
-ok(two.trips[0].stops[0].title.includes('Dụng cụ ăn: 2'), 'объединённая точка: N = число заказов с приборами');
+ok(two.trips[0].stops[0].title.includes('Dụng cụ ăn: 2'), 'объединённая точка: N = cutleryCount (сумма порций заказов с приборами)');
 ok(!/[А-Яа-яЁё]/.test(stop1.title.replace('2 куриных супа', '')), 'в точке нет русского (кроме текста заметки кухни)');
 ok(!/[А-Яа-яЁё]/.test(vi.header + vi.trips[0].text + vi.taxi[0].title), 'шапка/рейс/такси без русского');
 const flat = (k: any) => k.inline_keyboard.flat().map((b: any) => b.text);
@@ -49,7 +49,7 @@ ok(arrivedText('ua').startsWith('Добрий день!') && arrivedText('vi').s
 ok(etaText('ua', 45).includes('через 45 хв'), 'etaText(…, 45)');
 // RU-режим: без изменений
 const ruStop = ru.trips[0].stops.find((s) => s.title.includes('NF-1144'))!;
-ok(ruStop.title.includes('🍽 2 порции · 🍴 приборы: да') && ruStop.title.includes('💵 Взять наличными: <b>360 000 ₫</b>') && ruStop.title.startsWith('<b>'), 'RU: прежний вид точки');
+ok(ruStop.title.includes('🍽 2 порции · 🍴 Приборы: 2') && ruStop.title.includes('💵 Взять наличными: <b>360 000 ₫</b>') && ruStop.title.startsWith('<b>'), 'RU: прежний вид точки');
 ok(ruStop.body === stop1.body, 'подпись точки не зависит от языка (смена языка не «меняет» точку)');
 ok(flat(rowKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: null }, 'url', 'ru')).join('|') === '✅ Доставлено|📍 Курьер на месте|📝 Комментарий', 'RU: то же — одна кнопка «Курьер на месте»');
 ok(ru.header.startsWith('🚚 <b>Маршрут на Ср 02.12</b>'), 'RU: прежняя шапка');

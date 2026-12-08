@@ -21,7 +21,7 @@ export interface ReportDelivery {
   total: number;
   qty: number; // порции за этот день (order_days.qty)
   cutlery?: boolean; // нужны одноразовые приборы
-  /** Объединённая запись: сколько заказов точки с приборами (то же число, что идёт в «🍴 Приборов» у кухни; один заказ — 1). */
+  /** Объединённая запись: сколько приборов у точки = сумма порций заказов с приборами (то же число, что идёт в «🍴 Приборов» у кухни; без поля — порции заказа). */
   cutleryCount?: number;
   /** Для подписки: сколько всего дней в заказе и номер этого дня; для разового — null. */
   sub: { total: number; dayNo: number } | null;
@@ -92,7 +92,7 @@ export function mergeSameClient(items: ReportDelivery[]): ReportDelivery[] {
       order_number: g.map((d) => d.order_number).join(' + '),
       qty: g.reduce((n, d) => n + d.qty, 0),
       cutlery: g.some((d) => d.cutlery),
-      cutleryCount: g.filter((d) => d.cutlery).length,
+      cutleryCount: g.filter((d) => d.cutlery).reduce((n, d) => n + d.qty, 0),
       status: g.some((d) => d.status === 'new') ? ('new' as const) : g.every((d) => d.status === 'delivered') ? ('delivered' as const) : ('confirmed' as const),
       hotel: hotels.length ? hotels.join(' / ') : null,
       comment: comments.length ? comments.join(' / ') : null,
@@ -137,7 +137,7 @@ function entry(d: ReportDelivery, label: string, eta?: number): string {
   if (d.sub) lines.push(`🔁 ${subLabel(d.sub.total)} · день ${d.sub.dayNo} из ${d.sub.total}`);
   if (d.subNotes?.length) lines.push(`🔁 ${d.subNotes.map(esc).join(' · ')}`);
   lines.push(`🍽 <b>${portions(d.qty).toUpperCase()}</b>`);
-  if (d.cutlery) lines.push('🍴 <b>ПРИБОРЫ: ДА</b>');
+  if (d.cutlery) lines.push(`🍴 <b>Приборы: ${d.cutleryCount ?? d.qty}</b>`);
   for (const n of d.kitchenNotes ?? []) lines.push(`📝 ${esc(n)}`); // заметка кухне на этот день
   lines.push(d.status === 'delivered' ? '✅ Доставлено' : paidLine(d, due, money));
   if (d.comment) lines.push(`💬 ${esc(d.comment)}`);
@@ -146,7 +146,7 @@ function entry(d: ReportDelivery, label: string, eta?: number): string {
 
 export const kmText = (km: number) => `≈ ${Math.round(km)} км`;
 const totals = (list: ReportDelivery[], addresses: number) =>
-  `Адресов: ${addresses} · Порций: ${list.reduce((s, d) => s + d.qty, 0)} · Приборов: ${list.filter((d) => d.cutlery).length} · Наличными: ${money(list.reduce((s, d) => s + cashDue(d), 0))}`;
+  `Адресов: ${addresses} · Порций: ${list.reduce((s, d) => s + d.qty, 0)} · Приборов: ${list.reduce((s, d) => s + (d.cutlery ? d.cutleryCount ?? d.qty : 0), 0)} · Наличными: ${money(list.reduce((s, d) => s + cashDue(d), 0))}`;
 
 /** Режет куски (заголовки, остановки, ссылки) на сообщения до лимита Telegram, не разрывая кусок. */
 function pack(pieces: string[]): string[] {
