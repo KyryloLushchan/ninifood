@@ -120,7 +120,7 @@ export function SettingsTab() {
     const { error } = await adminDb.from('settings').upsert(rows, { onConflict: 'key' });
     setBusy(false);
     if (error) setError(ruError(error.message));
-    else setMsg('Параметры ЗП курьера сохранены. Применятся к расчёту (уже выплаченные дни не меняются).');
+    else setMsg('Параметры ЗП курьера сохранены. Применятся к расчёту (дни, закрытые недельным отчётом, не меняются).');
   };
 
   const saveTrips = async () => {
