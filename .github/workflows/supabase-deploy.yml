@@ -44,7 +44,7 @@ jobs:
           node-version: 20
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.5.0
       - name: Check token
         run: test -n "$SUPABASE_ACCESS_TOKEN" || { echo "::error::Секрет SUPABASE_ACCESS_TOKEN не задан"; exit 1; }
       - name: Migrations
