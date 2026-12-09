@@ -36,6 +36,9 @@ export interface ReportDelivery {
   markedAt?: string | null;
   /** Датированные заметки кухне на этот день для клиента (kitchen_notes с его @ником): строка «📝 …» в сообщении точки. */
   kitchenNotes?: string[];
+  /** Постоянная заметка курьеру по клиенту (client_courier_notes, по @нику): строка «📌 …» каждый день; courierNoteVi — перевод для режима VI (нет — оригинал). */
+  courierNote?: string | null;
+  courierNoteVi?: string | null;
   /** Наличные по заказу ещё НЕ получены: заказ наличный, а первый день доставки не отмечен «Доставлено» админом. Нет поля — как раньше (наличные только в первый день). */
   cashPending?: boolean;
   /** Первый день заказа (ISO), если сегодня не он, а наличные всё ещё не получены — «(не оплачено с ДД.ММ)». */
@@ -139,6 +142,7 @@ function entry(d: ReportDelivery, label: string, eta?: number): string {
   lines.push(`🍽 <b>${portions(d.qty).toUpperCase()}</b>`);
   if (d.cutlery) lines.push(`🍴 <b>Приборы: ${d.cutleryCount ?? d.qty}</b>`);
   for (const n of d.kitchenNotes ?? []) lines.push(`📝 ${esc(n)}`); // заметка кухне на этот день
+  if (d.courierNote) lines.push(`📌 ${esc(d.courierNote)}`); // постоянная заметка курьеру по клиенту
   lines.push(d.status === 'delivered' ? '✅ Доставлено' : paidLine(d, due, money));
   if (d.comment) lines.push(`💬 ${esc(d.comment)}`);
   return lines.join('\n');

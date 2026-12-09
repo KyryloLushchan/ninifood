@@ -9,7 +9,7 @@ const K = { lat: 16.067889, lng: 108.2302282 };
 const base = { phone: '+84901234567', hotel: null, comment: null, payment_method: 'qr' as const, total: 190000, qty: 1, sub: null, firstDay: true, lang: 'ua' };
 const items: ReportDelivery[] = [
   { ...base, order_number: 'NF-1144', telegram: '@zolkins', address: '14 Lưu Quang Thuận, Ngũ Hành Sơn, Đà Nẵng', lat: 16.0407, lng: 108.2452, qty: 2, cutlery: true, payment_method: 'cash', total: 360000, kitchenNotes: ['2 куриных супа'], dayIds: [1] },
-  { ...base, order_number: 'NF-1150', telegram: '@aimer133', address: '24 Mạc Đĩnh Chi, Hải Châu', lat: 16.0655, lng: 108.2154, qty: 1, dayIds: [2], lang: 'ru' },
+  { ...base, order_number: 'NF-1150', telegram: '@aimer133', courierNote: 'Код 0301#. Фото отправляй @kim_yanita', courierNoteVi: 'Mã 0301#. Chụp ảnh gửi cho @kim_yanita', address: '24 Mạc Đĩnh Chi, Hải Châu', lat: 16.0655, lng: 108.2154, qty: 1, dayIds: [2], lang: 'ru' },
   { ...base, order_number: 'NF-1160', telegram: '@taxi_client', address: 'FPT Plaza 2, FPT City', lat: 15.9827, lng: 108.2600, qty: 1, dayIds: [3], taxi: true, payment_method: 'cash', total: 190000, lang: 'en' },
 ];
 const plan = planDay(items, { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty, taxi: (d) => d.taxi === true }, K, 1, ST);
@@ -35,6 +35,11 @@ const two = buildRoutePlan('2026-12-02', planDay([{ ...items[0], order_number: '
 ok(two.trips[0].stops[0].title.includes('Dụng cụ ăn: 2'), 'объединённая точка: N = cutleryCount (сумма порций заказов с приборами)');
 ok(!/[А-Яа-яЁё]/.test(stop1.title.replace('2 куриных супа', '')), 'в точке нет русского (кроме текста заметки кухни)');
 ok(!/[А-Яа-яЁё]/.test(vi.header + vi.trips[0].text + vi.taxi[0].title), 'шапка/рейс/такси без русского');
+const vi1150 = vi.trips[0].stops.find((s) => s.title.includes('NF-1150'))!.title;
+const ru1150 = ru.trips[0].stops.find((s) => s.title.includes('NF-1150'))!.title;
+ok(vi1150.includes('📌 Mã 0301#. Chụp ảnh gửi cho @kim_yanita'), 'VI: постоянная заметка курьеру — «📌» с переводом');
+ok(ru1150.includes('📌 Код 0301#. Фото отправляй @kim_yanita'), 'RU: постоянная заметка курьеру — «📌» оригиналом');
+ok(!vi.trips[0].stops.find((s) => s.title.includes('NF-1144'))!.title.includes('📌'), 'у клиента без заметки строки «📌» нет');
 const flat = (k: any) => k.inline_keyboard.flat().map((b: any) => b.text);
 ok(flat(kb).join('|') === '✅ Đã giao|📍 Đã đến nơi|📝 Ghi chú', 'по умолчанию клиенту одна кнопка «Đã đến nơi»');
 ok(!/[А-Яа-яЁё]/.test(flat(etaKeyboard({ id: 5, nick: 'zolkins', lang: 'ua', marked_at: null }, 'url', 'vi')).join('')), 'выбор минут на вьетнамском');

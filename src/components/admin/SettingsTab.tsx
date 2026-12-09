@@ -6,6 +6,7 @@ import { adminDb } from '@/lib/admin/client';
 import { labelFull, labelShort } from '@/lib/dates';
 import { DiscountCard } from './DiscountCard';
 import { KitchenNotesCard } from './KitchenNotesCard';
+import { CourierClientNotesCard } from './CourierClientNotesCard';
 import { VipCard } from './VipCard';
 import { Btn, Card, Err, Label, inputCls } from './ui';
 import { useReadOnly } from './role';
@@ -240,6 +241,7 @@ export function SettingsTab() {
           {TRIPS.map((f) => row(f.label, values[f.key] ?? TRIP_DEFAULTS[f.key]))}
         </Card>
         <KitchenNotesCard />
+        <CourierClientNotesCard />
         <VipCard />
         <DiscountCard />
       </div>
@@ -384,6 +386,7 @@ export function SettingsTab() {
         <Btn onClick={saveTrips} disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить рейсы'}</Btn>
       </Card>
       <KitchenNotesCard />
+        <CourierClientNotesCard />
       <VipCard />
       <DiscountCard />
     </div>

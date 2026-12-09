@@ -106,6 +106,7 @@ function stopBodyRu(d: ReportDelivery): { head: string; headShown: string; body:
   const sigBody = lines.join('\n'); // подпись — прежний вид «приборы: да» (смена формата точку «изменённой» не делает)
   if (d.cutlery) lines[lines.length - 1] = `🍽 ${portions(d.qty)} · 🍴 Приборы: ${cutleryN(d)}`;
   for (const n of d.kitchenNotes ?? []) lines.push(`📝 ${esc(n)}`); // заметка кухне на этот день; в подпись точки не входит (новая заметка правит текст тихо)
+  if (d.courierNote) lines.push(`📌 ${esc(d.courierNote)}`); // постоянная заметка курьеру; в подпись не входит
   lines.push(paidLine(d, due, money));
   return { head: `${esc(handle(d.telegram))} · ${esc(d.order_number)}`, headShown: `${esc(d.order_number)} · ${esc(handle(d.telegram))}`, body: lines.join('\n'), sigBody };
 }
@@ -130,6 +131,7 @@ function stopBodyVi(d: ReportDelivery): { head: string; headShown: string; body:
   if (!nickOf(d.telegram)) lines.push(`⚠️ ${VI.noTelegram}`);
   if (d.cutlery) lines.push(`🟡 <b>${VI.cutlery(cutleryN(d))}</b>`); // приборы только если клиент выбрал; N = порции с приборами на этот день (как «🍴 Приборов» у кухни)
   for (const n of d.kitchenNotes ?? []) lines.push(`📝 ${esc(n)}`);
+  if (d.courierNote) lines.push(`📌 ${esc(d.courierNoteVi ?? d.courierNote)}`);
   lines.push(due ? `🛑 <b>${VI.cash(money(due))}</b>${d.cashSince ? VI.unpaidSince(`${d.cashSince.slice(8, 10)}.${d.cashSince.slice(5, 7)}`) : ''}` : `✅ ${VI.paid}`);
   return { head: ru.head, headShown: ru.headShown, body: lines.join('\n'), sigBody: ru.sigBody, first: `<b>${VI.portions(d.qty)}</b>` };
 }

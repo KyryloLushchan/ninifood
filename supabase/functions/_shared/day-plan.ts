@@ -1,5 +1,5 @@
 // Данные и план дня для ночных сообщений (отчёт курьеру, порции кухне, маршрут в группу курьера): один источник, чтобы все три считали одно и то же.
-import { trSrc } from './translate.ts';
+import { translateNote, trSrc } from './translate.ts';
 import type { ReportDelivery } from './courier-report.ts';
 import { parseTripSettings, type RouteOverride, type TripSettings } from './trips.ts';
 import type { LatLng } from './route.ts';
@@ -45,6 +45,20 @@ export async function loadDayPlan(db: any, date: string, rows: any[], couriersOv
     const k = t ? noteNick(t) : null;
     if (k) notesByNick.set(k, [...(notesByNick.get(k) ?? []), noteBody(t)]);
   }
+  // Постоянные заметки курьеру по клиенту (@ник → «📌 …»); перевод на вьетнамский делаем один раз и кладём в таблицу (нет перевода — показываем оригинал)
+  const nicks = [...new Set(rows.map((r: any) => nickKey(r.orders.telegram)).filter(Boolean))];
+  const courierNotes = new Map<string, { note: string; vi: string | null }>();
+  if (nicks.length) {
+    const { data: cn } = await db.from('client_courier_notes').select('nick, note, note_vi, vi_src').in('nick', nicks);
+    for (const n of (cn ?? []) as { nick: string; note: string; note_vi: string | null; vi_src: string | null }[]) {
+      let vi = n.vi_src === n.note ? n.note_vi : null;
+      if (vi === null && n.vi_src !== n.note) {
+        vi = await translateNote(db, n.note);
+        if (vi) await db.from('client_courier_notes').update({ note_vi: vi, vi_src: n.note }).eq('nick', n.nick).eq('note', n.note);
+      }
+      courierNotes.set(n.nick, { note: n.note, vi });
+    }
+  }
   const deliveries: ReportDelivery[] = rows.map((r: any) => {
     const o = r.orders;
     const sortedDays = [...o.order_days].sort((a: any, b: any) => String(a.delivery_date).localeCompare(String(b.delivery_date)));
@@ -78,6 +92,8 @@ export async function loadDayPlan(db: any, date: string, rows: any[], couriersOv
       lang: o.lang ?? null,
       taxi: o.taxi === true,
       kitchenNotes: notesByNick.get(nickKey(o.telegram)) ?? [],
+      courierNote: courierNotes.get(nickKey(o.telegram))?.note ?? null,
+      courierNoteVi: courierNotes.get(nickKey(o.telegram))?.vi ?? null,
     } as ReportDelivery;
   });
   return { kitchen, couriers, trip, override, deliveries };
