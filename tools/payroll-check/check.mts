@@ -148,6 +148,20 @@ for (const data of [`p:ok:${payoutId}`, `p:yes:${payoutId}:${total1}`, `p:no:${p
 await cb(`p:yes:${payoutId}:${total1}`, 999);
 ok(/устарела/.test(answers().pop() ?? '') && store.cash_movements.length === 0, 'чужой на старой кнопке: тоже «устарела», ничего не меняется');
 
+console.log('\n── такси в ЗП не учитывается ──');
+{
+  const { loadPayroll } = await import(`${ROOT}/supabase/functions/_shared/payroll.ts`);
+  const A = '2026-11-17', B = '2026-11-18'; // одинаковые обычные доставки; в B ещё такси вручную и клиент в зоне FPT
+  for (const dt of [A, B]) for (let i = 0; i < 3; i++) od(dt, `@t${i}`, 1 + i * 0.5, 1 + i * 0.3);
+  store.order_days.push({ delivery_date: B, qty: 2, orders: { status: 'confirmed', taxi: true, telegram: '@manualtaxi', address: 'Far 1', lat: 16.1, lng: 108.15 } });
+  store.order_days.push({ delivery_date: B, qty: 1, orders: { status: 'confirmed', taxi: false, telegram: '@fpt', address: 'FPT City', lat: 15.9824019, lng: 108.2603871 } });
+  const pa = (await loadPayroll(client, [A]))!.days, pb = (await loadPayroll(client, [B]))!.days;
+  ok(pb.length === 1 && pa[0].addresses === 3 && pb[0].addresses === 3 && pb[0].km === pa[0].km && pb[0].total === pa[0].total, `такси (вручную и FPT) не добавляют ни адресов, ни км: ${pb[0].addresses} адр., ${pb[0].km} км — как без них`);
+  const C = '2026-11-19';
+  store.order_days.push({ delivery_date: C, qty: 1, orders: { status: 'confirmed', taxi: true, telegram: '@onlytaxi', address: 'Far 2', lat: 16.1, lng: 108.15 } });
+  ok((await loadPayroll(client, [C]))!.days.length === 0, 'день, где только такси: ЗП курьера нет');
+}
+
 console.log('\n── кнопки заказов (✅/❌) продолжают работать ──');
 store.orders.push({ id: 'o1', order_number: 'NF-5001', status: 'new', type: 'single', telegram: '@x', phone: '+84900000000', address: 'A', hotel: null, comment: null, payment_method: 'cash', qty: 1, total: 190000, delivery_total: 20000, discount_percent: 0, discount_amount: 0, lang: 'ru', cutlery: false, is_vip: false, lat: null, lng: null, place_id: null });
 store.order_days.push({ delivery_date: '2026-11-20', order_id: 'o1', qty: 1, orders: { status: 'new', telegram: '@x', address: 'A', lat: null, lng: null } });
