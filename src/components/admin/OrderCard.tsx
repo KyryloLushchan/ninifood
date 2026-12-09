@@ -11,16 +11,19 @@ import { subLabel } from '@/lib/admin/sub-label';
 import { formatPhone, phoneHref } from '@/lib/phone';
 import { tgHref, tgLabel } from '@/lib/admin/telegram-link';
 import { Btn, Card, Err, inputCls } from './ui';
-import { PinPoint } from './PinPoint';
+import { mapHref, PinPoint } from './PinPoint';
 import { AddressEditor } from './AddressEditor';
 import { TaxiToggle } from './TaxiToggle';
 import { useReadOnly } from './role';
 import { PortionsEditor } from './PortionsEditor';
 import { RestoreOrder } from './RestoreOrder';
 import { ClientKitchenNote } from './ClientKitchenNote';
+import { ContactEditor } from './ContactEditor';
+import { CourierNoteEditor } from './CourierNoteEditor';
+import { Modal } from './PortionsEditor';
+import { editLabel, type Edit } from '@/lib/admin/edit-label';
 
 interface Surcharge { id: number; amount: number; status: 'pending' | 'paid' | 'cash'; created_at: string; paid_at: string | null }
-interface Edit { id: number; created_at: string; created_by_email: string | null; kind: 'portions' | 'address'; changes: { address_from?: string; address_to?: string }; old_portions: number; new_portions: number; old_total: number; new_total: number }
 
 
 export const fmtCreated = (iso: string) =>
@@ -57,16 +60,20 @@ export function OrderCard({
   const href = tgHref(o.telegram);
   const [sur, setSur] = useState<Surcharge[]>([]);
   const [edits, setEdits] = useState<Edit[]>([]);
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const [askCancel, setAskCancel] = useState(false);
   const pendingCount = (o.order_surcharges ?? []).filter((x) => x.status === 'pending').length;
 
   // Доплаты и журнал изменений порций — подгружаем при раскрытии карточки.
   const loadExtra = useCallback(async () => {
-    const [a, b] = await Promise.all([
+    const [a, b, c] = await Promise.all([
       adminDb.from('order_surcharges').select('id, amount, status, created_at, paid_at').eq('order_id', o.id).order('id'),
       adminDb.from('order_edits').select('id, created_at, created_by_email, kind, changes, old_portions, new_portions, old_total, new_total').eq('order_id', o.id).order('id'),
+      adminDb.from('order_days').select('id, courier_note').eq('order_id', o.id).not('courier_note', 'is', null),
     ]);
     setSur((a.data ?? []) as Surcharge[]);
     setEdits((b.data ?? []) as Edit[]);
+    setNotes(Object.fromEntries(((c.data ?? []) as { id: number; courier_note: string }[]).map((x) => [x.id, x.courier_note])));
   }, [o.id]);
   useEffect(() => {
     if (isOpen) void loadExtra();
@@ -81,7 +88,14 @@ export function OrderCard({
     }
   };
 
+  // Правка из окна (адрес, точка, контакты, комментарий курьеру): перечитать список и журнал/комментарии открытой карточки.
+  const edited = () => {
+    onChanged();
+    void loadExtra();
+  };
+
   const setOrderStatus = async (next: OrderStatus) => {
+    setAskCancel(false);
     const { error } = await adminDb.from('orders').update({ status: next, status_changed_at: new Date().toISOString(), status_changed_by: adminEmail }).eq('id', o.id);
     if (error) setError(ruError(error.message));
     else onChanged();
@@ -165,8 +179,16 @@ export function OrderCard({
               <b>Телефон:</b> <a href={phoneHref(o.phone)}>{formatPhone(o.phone)}</a>
             </div>
           )}
-          <div><b>Адрес:</b> {o.address}</div>
-          {o.lat == null && !readOnly && <PinPoint orderId={o.id} onSaved={onChanged} />}
+          <div>
+            <b>Адрес:</b> {o.address}
+            {o.lat != null && o.lng != null && (
+              <>
+                {' · '}
+                <a href={mapHref(o.lat, o.lng)} target="_blank" rel="noreferrer">📍 карта</a>
+              </>
+            )}
+          </div>
+          {o.lat == null && !readOnly && <PinPoint o={o} onSaved={edited} onNotice={onNotice} />}
           {o.hotel && <div><b>Отель:</b> {o.hotel}</div>}
           {o.comment && <div><b>Комментарий:</b> {o.comment}</div>}
           {o.cutlery && <div><b>🍴 Приборы:</b> да</div>}
@@ -187,6 +209,7 @@ export function OrderCard({
                       <span>{labelShort(d.delivery_date, 'ru')} · {d.qty} порц.</span>
                     </button>
                   )}
+                  {notes[d.id] && <div className="mt-0.5 pl-3 text-xs font-bold text-accent">📝 Курьеру: {notes[d.id]}</div>}
                 </li>
               ))}
             </ul>
@@ -210,8 +233,7 @@ export function OrderCard({
                 ))}
                 {edits.map((x) => (
                   <li key={`e${x.id}`} className="text-xs text-ink-muted">
-                    {fmtCreated(x.created_at)} · {x.created_by_email || 'админ'}:{' '}
-                    {x.kind === 'address' ? `адрес: ${x.changes.address_from ?? '—'} → ${x.changes.address_to ?? '—'}` : `${x.old_portions} → ${x.new_portions} порц., ${fmtMoney(x.old_total)} → ${fmtMoney(x.new_total)}`}
+                    {fmtCreated(x.created_at)} · {x.created_by_email || 'админ'}: {editLabel(x)}
                   </li>
                 ))}
               </ul>
@@ -234,7 +256,10 @@ export function OrderCard({
             <>
           <div className="mt-2 flex flex-wrap gap-2">
             <PortionsEditor o={o} onChanged={onChanged} onNotice={onNotice} />
-            <AddressEditor o={o} onChanged={onChanged} onNotice={onNotice} />
+            <AddressEditor o={o} onChanged={edited} onNotice={onNotice} />
+            {o.lat != null && <PinPoint o={o} onSaved={edited} onNotice={onNotice} />}
+            <ContactEditor o={o} onChanged={edited} onNotice={onNotice} />
+            <CourierNoteEditor o={o} onChanged={edited} onNotice={onNotice} />
             <RestoreOrder o={o} onChanged={onChanged} onNotice={onNotice} />
             <TaxiToggle o={o} onChanged={onChanged} onNotice={onNotice} />
           </div>
@@ -244,12 +269,37 @@ export function OrderCard({
               {(Object.keys(STATUS_LABEL) as OrderStatus[])
                 .filter((s) => s !== o.status)
                 .map((s) => (
-                  <Btn key={s} kind={s === 'cancelled' ? 'danger' : 'ghost'} className="!min-h-9 !px-3 !text-sm" onClick={() => setOrderStatus(s)}>
+                  <Btn key={s} kind={s === 'cancelled' ? 'danger' : 'ghost'} className="!min-h-9 !px-3 !text-sm" onClick={() => (s === 'cancelled' ? setAskCancel(true) : setOrderStatus(s))}>
                     → {STATUS_LABEL[s]}
                   </Btn>
                 ))}
             </div>
             <div className="mt-1 text-xs text-ink-muted">Сообщение в Telegram при этом не меняется.</div>
+            {askCancel && (
+              <Modal title={`Отменить заказ ${o.order_number}?`} onClose={() => setAskCancel(false)}>
+                <div
+                  className="flex flex-col gap-3"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setAskCancel(false);
+                    }
+                  }}
+                >
+                  <div className="text-sm leading-relaxed">
+                    Заказ <b>{o.order_number}</b> · <b>{tgLabel(o.telegram)}</b> станет <b>«Отменён»</b>: пропадёт из маршрута курьера и из порций кухни (кроме уже отправленных отчётов).
+                    <div className="mt-1 text-ink-muted">Сообщение в Telegram не меняется. Вернуть можно кнопкой «♻️ Восстановить».</div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" autoFocus onClick={() => setAskCancel(false)} className="min-h-11 flex-1 rounded-md2 border-2 border-accent px-4 text-[15px] font-extrabold text-accent">
+                      Не отменять
+                    </button>
+                    <Btn kind="danger" onClick={() => void setOrderStatus('cancelled')}>Да, отменить</Btn>
+                  </div>
+                </div>
+              </Modal>
+            )}
           </div>
           <div className="mt-2 border-t border-line pt-3">
             {!delFor ? (

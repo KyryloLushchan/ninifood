@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, labelFull, todayISO } from '@/lib/dates';
 import { fmtMoney } from '@/lib/format';
 import { ruError } from '@/lib/admin/errors';
@@ -334,7 +334,11 @@ export function CourierTab() {
             {r.courier_marked_at && !r.delivered && <div className="text-sm font-extrabold text-accent">🚴 Курьер отметил {markTime(r.courier_marked_at)}</div>}
           </div>
         </div>
-        {r.orders.lat == null && onSaved && !readOnly && <PinPoint orderId={r.orders.id} onSaved={onSaved} />}
+        {onSaved && !readOnly && !r.delivered && (
+          <div className={r.orders.lat == null ? '' : 'mt-2'}>
+            <PinPoint o={r.orders} onSaved={onSaved} onNotice={setNotice} />
+          </div>
+        )}
         {!readOnly && (
           <Btn kind={r.delivered ? 'ghost' : 'primary'} className="mt-3 w-full" onClick={() => toggle(r)}>
             {r.delivered ? '✓ Доставлено (отменить)' : 'Доставлено'}
@@ -437,7 +441,7 @@ export function CourierTab() {
                           ))}
                         </div>
                       )}
-                      {ts.stop.items.map((r, k) => <DeliveryCard key={r.id} r={r} eta={ts.arriveMin} label={ts.stop.items.length > 1 ? `${n}.${k + 1}` : String(n)} />)}
+                      {ts.stop.items.map((r, k) => <Fragment key={r.id}>{DeliveryCard({ r, eta: ts.arriveMin, label: ts.stop.items.length > 1 ? `${n}.${k + 1}` : String(n), onSaved: load })}</Fragment>)}
                     </div>
                   );
                 })}
@@ -460,7 +464,7 @@ export function CourierTab() {
       {plan && plan.noPoint.length > 0 && (
         <section className="flex flex-col gap-3">
           <div className="rounded-md2 border border-danger bg-danger-bg px-4 py-3 text-sm font-extrabold text-danger">⚠️ Без точки на карте — распределить/проверить вручную ({plan.noPoint.length})</div>
-          {plan.noPoint.map((r, i) => <DeliveryCard key={r.id} r={r} label={String(i + 1)} onSaved={load} />)}
+          {plan.noPoint.map((r, i) => <Fragment key={r.id}>{DeliveryCard({ r, label: String(i + 1), onSaved: load })}</Fragment>)}
         </section>
       )}
       {plan && plan.taxi.length > 0 && (
@@ -494,7 +498,7 @@ export function CourierTab() {
           })}
         </section>
       )}
-      {!kitchen && confirmed.map((r, i) => <DeliveryCard key={r.id} r={r} label={String(i + 1)} />)}
+      {!kitchen && confirmed.map((r, i) => <Fragment key={r.id}>{DeliveryCard({ r, label: String(i + 1) })}</Fragment>)}
       </div>
 
       {!readOnly && (

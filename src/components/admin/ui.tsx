@@ -31,3 +31,13 @@ export const Err = ({ children }: { children: ReactNode }) =>
   children ? <div className="rounded-chip bg-danger-bg px-3 py-2 text-sm font-bold text-danger">{children}</div> : null;
 
 export const Note = ({ children }: { children: ReactNode }) => <div className="py-6 text-center text-sm text-ink-muted">{children}</div>;
+
+/** Жёлтая плашка-предупреждение (правки на сегодня и т.п.). */
+export const Warn = ({ items }: { items: string[] }) =>
+  items.length ? (
+    <div className="flex flex-col gap-1 rounded-chip border border-accent bg-accent-soft/40 px-3 py-2 text-[13px] font-bold text-ink">
+      {items.map((t) => (
+        <div key={t}>⚠️ {t}</div>
+      ))}
+    </div>
+  ) : null;

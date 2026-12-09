@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsFor } from '../_shared/cors.ts';
 import { dict, diffLine } from '../_shared/order-i18n.ts';
 import { esc, tg } from '../_shared/telegram.ts';
+import { afterKitchenFinal, notifyKitchenAfterFinal } from '../_shared/kitchen-change.ts';
 import '../_shared/redact.ts';
 
 /**
@@ -48,6 +49,7 @@ Deno.serve(async (req) => {
   const r = data as {
     order_number: string; telegram: string; tg_message_id: number | null; payment_method: string;
     old_total: number; new_total: number; diff: number; old_portions: number; new_portions: number; surcharge_id: number | null; surcharge_status: string | null;
+    changes?: { day_id: number; date: string; old: number; new: number }[];
   };
 
   // Уведомление в группу Orders (ответом на сообщение заказа, если оно есть). Ошибка Telegram изменения не откатывает.
@@ -66,5 +68,12 @@ Deno.serve(async (req) => {
     telegram = 'failed';
     console.error(`change-portions telegram failed for ${r.order_number}:`, res.description);
   }
-  return json({ ok: true, telegram, ...r });
+  // Порции на СЕГОДНЯ после итога кухне (09:00 Дананг) — короткое сообщение в Ops с новым итогом (до 09:00 войдёт в итог само).
+  let kitchen: 'sent' | 'failed' | 'skipped' = 'skipped';
+  const late = (r.changes ?? []).filter((c) => afterKitchenFinal(c.date));
+  if (late.length) {
+    const svc = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+    kitchen = await notifyKitchenAfterFinal(svc, late[0].date, late.map((c) => `✏️ ${esc(r.order_number)} · ${esc(r.telegram ?? '')}: ${c.old} → ${c.new} порц.`));
+  }
+  return json({ ok: true, ...r, telegram, kitchen }); // telegram — статус отправки (раньше перезаписывался ником из r)
 });
