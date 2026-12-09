@@ -7,7 +7,8 @@ import { labelShort, todayISO } from '@/lib/dates';
 import { adminDb, type AdminOrder } from '@/lib/admin/client';
 import { autocomplete, newSessionToken, placeDetails, type PlaceInfo, type Suggestion } from '@/lib/places';
 import { tgLabel } from '@/lib/admin/telegram-link';
-import { Btn, Err, inputCls, Label } from './ui';
+import { clientOrders, openDays, todayWarnings } from '@/lib/admin/today';
+import { Btn, Err, inputCls, Label, Warn } from './ui';
 import { Modal } from './PortionsEditor';
 
 interface Other {
@@ -21,14 +22,13 @@ const ERR: Record<string, string> = {
   forbidden: 'Нет прав на изменение заказа.',
   not_found: 'Заказ не найден (возможно, удалён).',
   order_not_active: 'Заказ не активен (отменён или доставлен).',
-  no_future_days: 'У заказа нет будущих недоставленных дней.',
+  no_future_days: 'У заказа нет недоставленных дней с сегодняшнего.',
+  no_changes: 'Ничего не изменилось.',
   other_client: 'Выбранный заказ принадлежит другому клиенту.',
   bad_address: 'Проверьте адрес.',
   bad_comment: 'Комментарий слишком длинный.',
 };
 
-const futureDays = (o: { order_days: { delivery_date: string; delivered: boolean }[] }, today: string) =>
-  o.order_days.filter((d) => !d.delivered && d.delivery_date > today).map((d) => d.delivery_date).sort();
 
 /** Поле адреса с подсказками Google Places (те же запросы и ограничения Дананга, что на сайте; язык русский). */
 export function AddressInput({ value, onText, onPlace }: { value: string; onText: (v: string) => void; onPlace: (p: PlaceInfo) => void }) {
@@ -91,7 +91,7 @@ export function AddressInput({ value, onText, onPlace }: { value: string; onText
 /** «Изменить адрес»: поле с подсказками Google, комментарий, галочка «ко всем активным заказам клиента», окно подтверждения. Сохранение — edge-функция `change-address` (RPC с is_admin()). */
 export function AddressEditor({ o, onChanged, onNotice }: { o: AdminOrder; onChanged: () => void; onNotice?: (s: string) => void }) {
   const today = todayISO();
-  const mine = futureDays(o, today);
+  const mine = openDays(o, today);
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [address, setAddress] = useState('');
@@ -118,18 +118,7 @@ export function AddressEditor({ o, onChanged, onNotice }: { o: AdminOrder; onCha
     setConfirm(false);
     setOthers([]);
     setOpen(true);
-    const like = o.telegram.trim().replace(/[\\%_]/g, (c) => `\\${c}`);
-    const { data } = await adminDb
-      .from('orders')
-      .select('id, order_number, address, order_days(delivery_date, delivered)')
-      .ilike('telegram', like)
-      .in('status', ['new', 'confirmed'])
-      .neq('id', o.id);
-    setOthers(
-      ((data ?? []) as unknown as { id: string; order_number: string; address: string; order_days: { delivery_date: string; delivered: boolean }[] }[])
-        .map((x) => ({ id: x.id, order_number: x.order_number, address: x.address, days: futureDays(x, today) }))
-        .filter((x) => x.days.length > 0),
-    );
+    setOthers(await clientOrders(o.id));
   };
   const close = () => {
     if (busy) return;
@@ -143,6 +132,7 @@ export function AddressEditor({ o, onChanged, onNotice }: { o: AdminOrder; onCha
   const commentChanged = comment.trim() !== (o.comment ?? '').trim();
   const hotelChanged = hotel.trim() !== (o.hotel ?? '').trim();
   const valid = address.trim().length >= 5 && (addressChanged || commentChanged || hotelChanged);
+  const warnings = todayWarnings(targets.flatMap((t) => t.days));
 
   const save = async () => {
     setBusy(true);
@@ -169,8 +159,8 @@ export function AddressEditor({ o, onChanged, onNotice }: { o: AdminOrder; onCha
         setOpen(false);
         setConfirm(false);
         onNotice?.(
-          `Адрес изменён: ${(body.orders as { order_number: string }[]).map((x) => x.order_number).join(', ')}.` +
-            (body.point ? '' : ' Точку на карте определить не удалось — укажите её вручную.') +
+          `${body.address_changed ? 'Адрес изменён' : 'Данные доставки изменены'}: ${(body.orders as { order_number: string }[]).map((x) => x.order_number).join(', ')}.` +
+            (body.address_changed && !body.point ? ' Точку на карте определить не удалось — укажите её вручную («📍 Указать точку»).' : '') +
             (body.telegram === 'failed' ? ' Сообщение в Telegram отправить не удалось.' : ''),
         );
         onChanged();
@@ -214,7 +204,10 @@ export function AddressEditor({ o, onChanged, onNotice }: { o: AdminOrder; onCha
                 </span>
               </label>
             )}
-            <div className="text-xs text-ink-muted">Меняются только заказы с будущими недоставленными днями. Адрес хранится на заказе целиком — карточка уже доставленных дней покажет новый адрес, прежний остаётся в журнале.</div>
+            <div className="text-xs text-ink-muted">
+              Меняются только заказы с недоставленными днями с сегодняшнего. Если адрес не менялся, точка на карте остаётся прежней. Адрес хранится на заказе целиком — карточка уже доставленных дней покажет новый адрес, прежний остаётся в журнале.
+            </div>
+            <Warn items={warnings} />
             <Err>{error}</Err>
             <div className="flex gap-2">
               <Btn className="flex-1" disabled={!valid} onClick={() => setConfirm(true)}>Сохранить</Btn>
@@ -237,10 +230,15 @@ export function AddressEditor({ o, onChanged, onNotice }: { o: AdminOrder; onCha
           >
             <div className="text-sm leading-relaxed">
               Клиент <b>{tgLabel(o.telegram)}</b>
-              <div className="mt-1">Было: <span className="text-ink-muted">{o.address}</span></div>
-              <div>Станет: <b>{address.trim()}</b></div>
+              {addressChanged && (
+                <>
+                  <div className="mt-1">Было: <span className="text-ink-muted">{o.address}</span></div>
+                  <div>Станет: <b>{address.trim()}</b></div>
+                </>
+              )}
               {hotelChanged && <div className="mt-1">Отель: <span className="text-ink-muted">{o.hotel || '—'}</span> → <b>{hotel.trim() || '—'}</b></div>}
               {commentChanged && <div className="mt-1">Комментарий: <span className="text-ink-muted">{o.comment || '—'}</span> → <b>{comment.trim() || '—'}</b></div>}
+              {!addressChanged && <div className="mt-1 text-ink-muted">Адрес и точка на карте не меняются.</div>}
               <ul className="mt-2 list-disc pl-5">
                 {targets.map((t) => (
                   <li key={t.id}>

@@ -47,6 +47,13 @@ interface Dict {
   refund: string;
   noSurcharge: string;
   addressChanged: (n: string, from: string, to: string) => string;
+  /** Правки из админки без смены адреса (отель/комментарий), точки, контактов и комментария курьеру. Тексты аргументов уже экранированы. */
+  phone: string;
+  detailsChanged: (n: string, lines: string[]) => string;
+  pointChanged: (n: string, map: string) => string;
+  contactChanged: (n: string, lines: string[]) => string;
+  courierNoteSet: (n: string, day: string, note: string) => string;
+  courierNoteDeleted: (n: string, day: string) => string;
 }
 
 const D: Record<OrderLang, Dict> = {
@@ -86,6 +93,12 @@ const D: Record<OrderLang, Dict> = {
     refund: 'возврат',
     noSurcharge: 'без доплаты',
     addressChanged: (n, f, t) => `📍 Изменён адрес ${n}: ${f} → ${t}`,
+    phone: 'Телефон',
+    detailsChanged: (n, l) => `✏️ Изменены данные доставки ${n}:\n${l.join('\n')}`,
+    pointChanged: (n, m) => `📍 Изменена точка на карте ${n}: ${m}`,
+    contactChanged: (n, l) => `👤 Изменены контакты ${n}:\n${l.join('\n')}`,
+    courierNoteSet: (n, d, t) => `📝 Комментарий курьеру ${n} на ${d}: ${t}`,
+    courierNoteDeleted: (n, d) => `📝 Комментарий курьеру ${n} на ${d} удалён`,
   },
   ua: {
     wd: ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'],
@@ -123,6 +136,12 @@ const D: Record<OrderLang, Dict> = {
     refund: 'повернення',
     noSurcharge: 'без доплати',
     addressChanged: (n, f, t) => `📍 Змінено адресу ${n}: ${f} → ${t}`,
+    phone: 'Телефон',
+    detailsChanged: (n, l) => `✏️ Змінено дані доставки ${n}:\n${l.join('\n')}`,
+    pointChanged: (n, m) => `📍 Змінено точку на мапі ${n}: ${m}`,
+    contactChanged: (n, l) => `👤 Змінено контакти ${n}:\n${l.join('\n')}`,
+    courierNoteSet: (n, d, t) => `📝 Коментар кур'єру ${n} на ${d}: ${t}`,
+    courierNoteDeleted: (n, d) => `📝 Коментар кур'єру ${n} на ${d} видалено`,
   },
   en: {
     wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
@@ -160,6 +179,12 @@ const D: Record<OrderLang, Dict> = {
     refund: 'refund',
     noSurcharge: 'no surcharge',
     addressChanged: (n, f, t) => `📍 Address changed ${n}: ${f} → ${t}`,
+    phone: 'Phone',
+    detailsChanged: (n, l) => `✏️ Delivery details changed ${n}:\n${l.join('\n')}`,
+    pointChanged: (n, m) => `📍 Map point changed ${n}: ${m}`,
+    contactChanged: (n, l) => `👤 Contacts changed ${n}:\n${l.join('\n')}`,
+    courierNoteSet: (n, d, t) => `📝 Note for the courier ${n} on ${d}: ${t}`,
+    courierNoteDeleted: (n, d) => `📝 Note for the courier ${n} on ${d} removed`,
   },
 };
 

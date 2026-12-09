@@ -699,6 +699,39 @@ export async function applyNote(db: any, msg: any): Promise<boolean> {
   return true;
 }
 
+/**
+ * Комментарий курьеру из админки (карточка заказа → «📝 Комментарий курьеру»): order_days.courier_note этого дня уже записала RPC
+ * admin_set_courier_day_note. Здесь (db — service role): перевод в режиме VI; если точка дня уже опубликована в группе Courier — тот же
+ * комментарий у остальных заказов точки, строка «📝 Комментарий» в сообщении точки и ответ курьеру «📝 Новый комментарий» (как при «📝» в группе).
+ * Возвращает число правленых сообщений точек (0 — маршрут на эту дату ещё не опубликован: комментарий попадёт в точку при публикации).
+ */
+export async function applyAdminNote(db: any, dayId: number, date: string, note: string | null): Promise<number> {
+  const cl = await clOf(db, date);
+  const noteVi = note && cl === 'vi' ? await translateNote(db, note) : null;
+  if (noteVi) await db.from('order_days').update({ courier_note_vi: noteVi }).eq('id', dayId);
+  const { data } = await db.from('courier_route_msgs').select('*').eq('date', date).eq('kind', 'stop').eq('status', 'active').eq('is_test', false).contains('day_ids', [dayId]);
+  let edited = 0;
+  for (const row of (data ?? []) as Row[]) {
+    const others = (row.day_ids ?? []).filter((x) => x !== dayId);
+    if (others.length) await db.from('order_days').update({ courier_note: note, courier_note_vi: noteVi }).in('id', others);
+    await db.from('courier_route_msgs').update({ note, note_vi: noteVi }).eq('id', row.id);
+    if (!row.message_id) continue;
+    const chat = String(row.chat_id);
+    const next = { ...row, note, note_vi: noteVi };
+    const text = row.marked_at ? doneText(renderText(next, cl), nowHM(), cl) : renderText(next, cl);
+    const plain = row.label === TAXI_LABEL;
+    const e = await tg('editMessageText', { chat_id: chat, message_id: row.message_id, text, parse_mode: 'HTML', ...lp(next), ...(plain ? {} : { reply_markup: rowKeyboard(next, 'url', cl) }) });
+    if (!e.ok && !plain && /BUTTON_URL_INVALID|URL_INVALID/i.test(e.description ?? '')) await tg('editMessageText', { chat_id: chat, message_id: row.message_id, text, parse_mode: 'HTML', ...lp(next), reply_markup: rowKeyboard(next, 'copy', cl) });
+    if (!e.ok && !/not modified/i.test(e.description ?? '')) console.error('admin note: edit failed:', e.description);
+    const shown = cl === 'vi' ? (noteVi ?? note) : note;
+    const line = cl === 'vi' ? (shown ? `${VI.newNote} ${esc(shown)}` : VI.noteDeleted(esc(orderNos(row.text)))) : shown ? `📝 <b>Новый комментарий:</b> ${esc(shown)}` : `📝 Комментарий к ${esc(orderNos(row.text))} удалён`;
+    const notice: any = await tg('sendMessage', { chat_id: chat, text: line, parse_mode: 'HTML', reply_to_message_id: row.message_id, allow_sending_without_reply: true });
+    await addExtra(db, row.id, [notice?.result?.message_id]);
+    edited++;
+  }
+  return edited;
+}
+
 const PHOTO_BUCKET = 'courier-photos';
 /** Скачать фото из Telegram и сохранить в публичный бакет под случайным именем. Токен бота есть только в запросе скачивания (на сервере), в сохранённую ссылку не попадает. null — не удалось. */
 async function savePhoto(db: any, fileId: string): Promise<string | null> {

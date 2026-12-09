@@ -473,3 +473,13 @@ verify_jwt = false
 [functions.translate-order]
 verify_jwt = false
 
+
+# Правки заказа из админки (владелец с телефона): админство проверяет сама функция (is_admin() по JWT) и RPC внутри.
+[functions.change-point]
+verify_jwt = false
+
+[functions.change-contact]
+verify_jwt = false
+
+[functions.courier-note]
+verify_jwt = false

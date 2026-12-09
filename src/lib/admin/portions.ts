@@ -5,8 +5,8 @@ import type { AdminOrder } from './client';
 export const PORTIONS_MIN = 1;
 export const PORTIONS_MAX = 10;
 
-/** День можно менять, только если он в будущем (сегодня и прошлые закрыты: кухня получает снимок в 00:00) и ещё не доставлен. */
-export const dayEditable = (d: AdminOrder['order_days'][number], today: string) => !d.delivered && d.delivery_date > today;
+/** День можно менять, если он не доставлен и не в прошлом (сегодня — тоже: после 09:00 кухне уходит «Изменение после итога» в Ops). */
+export const dayEditable = (d: AdminOrder['order_days'][number], today: string) => !d.delivered && d.delivery_date >= today;
 
 export interface PortionsPreview {
   oldPortions: number;

@@ -3,16 +3,16 @@ import { corsFor } from '../_shared/cors.ts';
 import { inDanang } from '../_shared/danang.ts';
 import { geocodeAddress } from '../_shared/geocode.ts';
 import { dict } from '../_shared/order-i18n.ts';
-import { esc, tg } from '../_shared/telegram.ts';
+import { detailsText, replyOrders, short } from '../_shared/edit-notice.ts';
+import { esc } from '../_shared/telegram.ts';
 import '../_shared/redact.ts';
 
 /**
- * Смена адреса доставки из админки (у заказа и, по галочке, у других активных заказов того же клиента) — меняются только заказы
- * с будущими недоставленными днями. Работу в БД делает RPC admin_change_address от имени вызывающего (is_admin() внутри, журнал order_edits);
+ * Смена адреса / отеля / комментария к адресу из админки (у заказа и, по галочке, у других активных заказов того же клиента) — меняются
+ * только заказы с недоставленными днями с сегодняшнего (Дананг). Если текст адреса не менялся — координаты не трогаются (не геокодируем). Работу в БД делает RPC admin_change_address от имени вызывающего (is_admin() внутри, журнал order_edits);
  * здесь — координаты (из подсказки Google или серверное геокодирование) и уведомление в группу Orders ответом на сообщение каждого заказа.
  */
-const ERRORS: Record<string, number> = { forbidden: 403, not_found: 404, order_not_active: 409, no_future_days: 409, other_client: 400, bad_address: 400, bad_comment: 400, bad_request: 400 };
-const short = (s: string) => (s.length > 120 ? `${s.slice(0, 117)}…` : s);
+const ERRORS: Record<string, number> = { forbidden: 403, not_found: 404, order_not_active: 409, no_future_days: 409, other_client: 400, bad_address: 400, bad_comment: 400, bad_request: 400, no_changes: 400 };
 
 Deno.serve(async (req) => {
   const cors = corsFor(req.headers.get('origin'));
@@ -52,8 +52,14 @@ Deno.serve(async (req) => {
   } catch { /* пусто */ }
   if (!uuid.test(id) || address.length < 5 || address.length > 300) return json({ ok: false, code: 'bad_request' }, 400);
 
-  // Координаты: из подсказки Google (внутри Дананга) или серверное геокодирование текста; не нашли — адрес остаётся текстом без точки.
-  if (lat !== null && lng !== null && inDanang(lat, lng)) {
+  // Текст адреса основного заказа не менялся (правят только отель/комментарий) — координаты не трогаем: не геокодируем,
+  // RPC оставляет точку и point_diff_m как были. Иначе — точка из подсказки Google (внутри Дананга) или серверное геокодирование.
+  const { data: cur } = await db.from('orders').select('address').eq('id', id).maybeSingle();
+  const sameAddress = !!cur && String(cur.address ?? '').trim() === address;
+  if (sameAddress) {
+    lat = lng = null;
+    placeId = null;
+  } else if (lat !== null && lng !== null && inDanang(lat, lng)) {
     /* точка из подсказки */
   } else {
     lat = lng = null;
@@ -68,23 +74,17 @@ Deno.serve(async (req) => {
     if (code === 'server_error') console.error('change-address rpc failed:', error.message);
     return json({ ok: false, code }, ERRORS[code] ?? 500);
   }
-  const r = data as { address: string; orders: { id: string; order_number: string; tg_message_id: number | null; old_address: string; days: string[] }[] };
+  type R = { id: string; order_number: string; tg_message_id: number | null; old_address: string; address_changed: boolean; comment_from: string | null; comment_to: string | null; hotel_from: string | null; hotel_to: string | null; point: boolean; days: string[] };
+  const r = data as { address: string; orders: R[] };
 
+  // Уведомление — на языке заказа (нет языка — русский): смена адреса — «📍 Изменён адрес», иначе — «✏️ Изменены данные доставки» (отель/комментарий).
   let failed = 0;
   const { data: langs } = await db.from('orders').select('id, lang').in('id', r.orders.map((o) => o.id));
   for (const o of r.orders) {
-    // Уведомление — на языке заказа (нет языка — русский).
-    const text = dict((langs ?? []).find((x: { id: string; lang: string | null }) => x.id === o.id)?.lang).addressChanged(esc(o.order_number), esc(short(o.old_address)), esc(short(r.address)));
-    const res = await tg('sendMessage', {
-      chat_id: Deno.env.get('ORDERS_CHAT_ID')!,
-      text,
-      parse_mode: 'HTML',
-      ...(o.tg_message_id ? { reply_to_message_id: o.tg_message_id, allow_sending_without_reply: true } : {}),
-    });
-    if (!res.ok) {
-      failed++;
-      console.error(`change-address telegram failed for ${o.order_number}:`, res.description);
-    }
+    const lang = (langs ?? []).find((x: { id: string; lang: string | null }) => x.id === o.id)?.lang;
+    const text = o.address_changed ? dict(lang).addressChanged(esc(o.order_number), esc(short(o.old_address)), esc(short(r.address))) : detailsText(o.order_number, lang, o);
+    if (text && !(await replyOrders(text, o.tg_message_id, `change-address ${o.order_number}`))) failed++;
   }
-  return json({ ok: true, telegram: failed ? 'failed' : 'sent', point: lat !== null, address: r.address, orders: r.orders.map((o) => ({ id: o.id, order_number: o.order_number, days: o.days })) });
+  const main = r.orders.find((o) => o.id === id);
+  return json({ ok: true, telegram: failed ? 'failed' : 'sent', point: main?.point ?? lat !== null, address_changed: main?.address_changed ?? !sameAddress, address: r.address, orders: r.orders.map((o) => ({ id: o.id, order_number: o.order_number, days: o.days })) });
 });
