@@ -1,0 +1,60 @@
+name: Supabase deploy
+
+# При пуше в main (то есть после мержа PR): 1) применить НОВЫЕ миграции, 2) задеплоить изменённые Edge Functions.
+# Секрет Actions: SUPABASE_ACCESS_TOKEN. Ref проекта — в env (не секрет). Пароль БД не нужен: SQL идёт через Management API.
+# Ручной запуск: по умолчанию dry_run = true (только список того, что применилось бы; ничего не меняет); all = задеплоить все функции.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/functions/**'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Только показать, что будет применено/задеплоено'
+        type: boolean
+        default: true
+      all_functions:
+        description: 'Деплоить все функции (а не только изменённые)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-deploy
+  cancel-in-progress: false
+
+env:
+  SUPABASE_PROJECT_REF: jeeaairmlcpueghttnky
+  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Check token
+        run: test -n "$SUPABASE_ACCESS_TOKEN" || { echo "::error::Секрет SUPABASE_ACCESS_TOKEN не задан"; exit 1; }
+      - name: Migrations
+        run: node tools/ci/apply-migrations.mjs ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '--dry' || '' }}
+      - name: Edge Functions
+        run: |
+          base="${{ github.event_name == 'push' && github.event.before || '-' }}"
+          flags=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            [ "${{ inputs.dry_run }}" = "true" ] && flags="$flags --dry"
+            [ "${{ inputs.all_functions }}" = "true" ] && flags="$flags --all"
+          fi
+          node tools/ci/deploy-functions.mjs "$base" $flags

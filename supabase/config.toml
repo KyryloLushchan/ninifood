@@ -419,7 +419,7 @@ verify_jwt = true
 verify_jwt = false
 
 [functions.delete-order]
-verify_jwt = true
+verify_jwt = false
 
 [functions.daily-report]
 verify_jwt = false
@@ -431,7 +431,45 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.resolve-point]
-verify_jwt = true
+verify_jwt = false
 
 [functions.kitchen-note-notify]
 verify_jwt = true
+
+# Остальные функции — тоже явно (по состоянию в проде на 10.12.2026): CI-деплой (tools/ci/deploy-functions.mjs) берёт verify_jwt отсюда; без записи CLI включил бы JWT.
+[functions.cash-reminder]
+verify_jwt = false
+
+[functions.change-address]
+verify_jwt = false
+
+[functions.change-portions]
+verify_jwt = false
+
+[functions.courier-pay-snapshot]
+verify_jwt = false
+
+[functions.courier-payroll]
+verify_jwt = false
+
+[functions.courier-photos-cleanup]
+verify_jwt = false
+
+[functions.courier-route]
+verify_jwt = true
+
+[functions.renewal-followup]
+verify_jwt = false
+
+[functions.renewal-reminder]
+verify_jwt = false
+
+[functions.restore-order]
+verify_jwt = false
+
+[functions.tg-resend]
+verify_jwt = false
+
+[functions.translate-order]
+verify_jwt = false
+
