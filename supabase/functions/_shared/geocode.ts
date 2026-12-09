@@ -61,3 +61,34 @@ export async function geocodeAddress(address: string): Promise<{ lat: number; ln
     return null;
   }
 }
+
+const VENUE_TYPES = new Set(['establishment', 'point_of_interest', 'lodging']);
+
+/**
+ * Точка именно ЗАВЕДЕНИЯ по названию + адресу (Google Geocoding). Принимается только результат-заведение внутри Дананга
+ * (адресный/уличный результат — не годится, он и даёт сдвиг). Нет ключа/ошибка/таймаут/не заведение → null.
+ */
+export async function geocodeVenue(query: string): Promise<{ lat: number; lng: number } | null> {
+  const key = Deno.env.get('GOOGLE_GEOCODING_KEY') ?? '';
+  const q = query.trim();
+  if (!key || !q) return null;
+  try {
+    const u = new URL('https://maps.googleapis.com/maps/api/geocode/json');
+    u.searchParams.set('address', q);
+    u.searchParams.set('region', 'vn');
+    u.searchParams.set('language', 'vi');
+    u.searchParams.set('bounds', '15.94,108.08|16.14,108.32');
+    u.searchParams.set('key', key);
+    const res = await fetch(u, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.status !== 'OK') return null;
+    const r = (data.results ?? [])[0];
+    const loc = r?.geometry?.location;
+    if (!r || !inDanang(loc?.lat, loc?.lng) || !(r.types ?? []).some((t: string) => VENUE_TYPES.has(t))) return null;
+    return { lat: Number(loc.lat), lng: Number(loc.lng) };
+  } catch (e) {
+    console.error('geocode venue failed:', errMsg(e));
+    return null;
+  }
+}

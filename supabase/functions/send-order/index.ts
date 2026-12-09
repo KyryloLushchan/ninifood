@@ -6,6 +6,7 @@ import { loadClosedDays } from '../_shared/closed-days.ts';
 import { ordersPaused } from '../_shared/orders-paused.ts';
 import { inDanang } from '../_shared/danang.ts';
 import { resolveOrderPoint } from '../_shared/maps-link.ts';
+import { checkHotelPoint } from '../_shared/point-check.ts';
 import { buildOrderText, getDeliveryHours, keyboardNew, plainLength, type OrderRow } from '../_shared/order-text.ts';
 import { corsFor } from '../_shared/cors.ts';
 import { clientIp, detectImage, sha256hex, verifyTurnstile } from '../_shared/security.ts';
@@ -227,6 +228,9 @@ Deno.serve(async (req) => {
     lng = r.lng;
   }
 
+  // ── точка под вопросом: отель найден в >80 м от точки заказа (адресная запись вместо заведения). Только пометка в Orders, точку не трогаем ──
+  const point_diff_m = await checkHotelPoint(hotel, address, lat, lng);
+
   // ── цена: только из settings ──
   const { data: settings, error: sErr } = await db.from('settings').select('key, value').in('key', ['price_single', 'price_subscription', 'delivery_single']);
   if (sErr || !settings) {
@@ -261,6 +265,7 @@ Deno.serve(async (req) => {
       place_id,
       lat,
       lng,
+      point_diff_m,
       hotel: hotel || null,
       comment: comment || null,
       payment_method: payment,
@@ -315,7 +320,7 @@ Deno.serve(async (req) => {
   }
 
   // ── Telegram ──
-  const row: OrderRow = { order_number: order.order_number, type, telegram, phone, address, place_id, lat, lng, hotel: hotel || null, comment: comment || null, payment_method: payment, qty, total, delivery_total, discount_percent, discount_amount, lang, cutlery, is_vip: vip };
+  const row: OrderRow = { order_number: order.order_number, type, telegram, phone, address, place_id, lat, lng, hotel: hotel || null, comment: comment || null, payment_method: payment, qty, total, delivery_total, discount_percent, discount_amount, lang, cutlery, is_vip: vip, point_diff_m };
   const text = buildOrderText(row, days, undefined, await getDeliveryHours(db));
   const chat_id = Deno.env.get('ORDERS_CHAT_ID')!;
   // Отправка в Telegram — с бюджетом 15 с (TG_BUDGET_MS): не успела — клиенту сразу успех, отправка доезжает в фоне (waitUntil и пишет id сообщения сама),

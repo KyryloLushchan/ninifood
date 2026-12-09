@@ -5,6 +5,8 @@ export interface Suggestion {
   placeId: string;
   main: string;
   secondary: string;
+  /** Типы места из Google (hotel, establishment, street_address, premise…). */
+  types?: string[];
 }
 
 export interface PlaceInfo {
@@ -54,14 +56,17 @@ export async function autocomplete(input: string, token: string, lang: Lang, sig
       return [];
     }
     const data = await res.json();
-    return ((data.suggestions ?? []) as any[])
-      .map((s) => s.placePrediction)
-      .filter(Boolean)
+    // Заведения (отель, кафе…) — выше адресных записей: у адресной записи (дом/участок) точка стоит на улице, а не у входа, и сдвиг доходит до 100–130 м.
+    // Порядок внутри каждой группы — как отдал Google.
+    const isVenue = (p: any) => (p.types ?? []).some((t: string) => t === 'establishment' || t === 'point_of_interest');
+    const preds = ((data.suggestions ?? []) as any[]).map((s) => s.placePrediction).filter(Boolean);
+    return [...preds.filter(isVenue), ...preds.filter((p) => !isVenue(p))]
       .slice(0, PLACES_MAX_SUGGESTIONS)
       .map((p) => ({
         placeId: String(p.placeId),
         main: String(p.structuredFormat?.mainText?.text ?? p.text?.text ?? ''),
         secondary: String(p.structuredFormat?.secondaryText?.text ?? ''),
+        types: Array.isArray(p.types) ? p.types.map(String) : undefined,
       }));
   } catch (e) {
     if ((e as Error).name !== 'AbortError') fail('autocomplete', e);

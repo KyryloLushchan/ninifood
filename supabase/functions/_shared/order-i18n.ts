@@ -31,6 +31,8 @@ interface Dict {
   map: string;
   /** Предупреждение в Orders: у заказа нет координат (ссылка/адрес не удалось превратить в точку). */
   noPoint: string;
+  /** Точка на карте может быть смещена относительно отеля (адресная запись вместо заведения). */
+  pointDoubt: (m: number) => string;
   hotel: string;
   comment: string;
   confirmed: string;
@@ -71,6 +73,7 @@ const D: Record<OrderLang, Dict> = {
     address: 'Адрес',
     map: 'Карта',
     noPoint: '⚠️ адрес без точки на карте — проверьте',
+    pointDoubt: (m) => `⚠️ точка на карте под вопросом: отель найден в ~${m} м от неё — проверьте`,
     hotel: 'Отель',
     comment: 'Комментарий',
     confirmed: '✅ Подтверждён',
@@ -107,6 +110,7 @@ const D: Record<OrderLang, Dict> = {
     address: 'Адреса',
     map: 'Мапа',
     noPoint: '⚠️ адреса без точки на мапі — перевірте',
+    pointDoubt: (m) => `⚠️ точка на мапі під питанням: готель знайдено за ~${m} м від неї — перевірте`,
     hotel: 'Готель',
     comment: 'Коментар',
     confirmed: '✅ Підтверджено',
@@ -143,6 +147,7 @@ const D: Record<OrderLang, Dict> = {
     address: 'Address',
     map: 'Map',
     noPoint: '⚠️ address has no map point — please check',
+    pointDoubt: (m) => `⚠️ map point is doubtful: the hotel was found ~${m} m away — please check`,
     hotel: 'Hotel',
     comment: 'Comment',
     confirmed: '✅ Confirmed',

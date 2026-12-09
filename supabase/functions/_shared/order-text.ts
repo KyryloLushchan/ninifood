@@ -27,6 +27,8 @@ export interface OrderRow {
   /** Одноразовые приборы (бесплатно). */
   cutlery?: boolean;
   is_vip?: boolean;
+  /** Точка заказа дальше порога от найденного заведения (отеля), метры; null — нет сомнений. Только пометка в Orders. */
+  point_diff_m?: number | null;
 }
 
 /** Ссылка на Google Maps по координатам (и place_id, если есть); null — координат нет. */
@@ -86,6 +88,7 @@ export function buildOrderText(o: OrderRow, days: string[], statusLine?: string,
   if (map) lines.push(map);
   else lines.push(d.noPoint);
   if (o.hotel) lines.push(`🏨 ${d.hotel}: ${esc(o.hotel)}`);
+  if (o.point_diff_m && map) lines.push(d.pointDoubt(o.point_diff_m));
   if (o.comment) lines.push(`💬 ${d.comment}: ${esc(o.comment)}`);
   if (statusLine) lines.push('', statusLine);
   lines.push('', d.thanks);
