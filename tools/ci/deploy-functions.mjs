@@ -35,7 +35,20 @@ if (missing.length) {
   process.exit(1);
 }
 if (dry) process.exit(0);
+// --yes: CLI 3.x без терминала иначе спрашивает подтверждение и ничего не деплоит.
+// Сбой одной функции не останавливает остальные; в конце — итог по каждой, код 1 при любой ошибке.
+const failed = [];
 for (const n of list) {
   console.log(`→ ${n} (verify_jwt=${jwt.get(n)})`);
-  execFileSync('supabase', ['functions', 'deploy', n, '--project-ref', REF, ...(jwt.get(n) ? [] : ['--no-verify-jwt'])], { stdio: 'inherit' });
+  try {
+    execFileSync('supabase', ['functions', 'deploy', n, '--project-ref', REF, '--yes', ...(jwt.get(n) ? [] : ['--no-verify-jwt'])], { stdio: 'inherit' });
+  } catch {
+    failed.push(n);
+  }
+}
+console.log('Итог:');
+for (const n of list) console.log(`  ${failed.includes(n) ? '❌' : '✅'} ${n}`);
+if (failed.length) {
+  console.error(`Не задеплоены (${failed.length}): ${failed.join(', ')}`);
+  process.exit(1);
 }
