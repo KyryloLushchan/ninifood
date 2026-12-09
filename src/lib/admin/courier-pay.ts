@@ -43,7 +43,7 @@ export const roundKm = (km: number) => Math.round(km * 10) / 10;
 /** Бензин = км × л/100 км / 100 × цена, округлён до 500 ₫. */
 export const fuelCost = (km: number, s: PaySettings) => round500(((roundKm(km) * s.fuelPer100) / 100) * s.fuelPrice);
 
-/** Ручная правка (до выплаты) и статус выплаты по дню и курьеру — строка courier_pay_days. */
+/** Ручная правка (до закрытия недели) и фиксация дня недельным отчётом — строка courier_pay_days. */
 export interface PayRow {
   date: string;
   courier: number;
@@ -72,12 +72,13 @@ export interface CourierDayPay {
   /** Адреса и км как посчитал планировщик (без ручных правок). */
   autoAddresses: number;
   autoKm: number;
-  /** Итоговые (с ручными правками; у выплаченных — зафиксированные при выплате). */
+  /** Итоговые (с ручными правками; у закрытых недельным отчётом — зафиксированные при закрытии). */
   addresses: number;
   km: number;
   fuel: number;
   total: number;
   manual: boolean;
+  /** День закрыт недельным отчётом (поля paid_* в courier_pay_days): адреса/км/сумма зафиксированы, правки запрещены. Это не выплата — расход вносится вручную. */
   paid: boolean;
   /** Вычет обеда, применённый к дню (0 — не вычитаем), и признак «вычет убран админом». */
   lunch: number;
@@ -170,7 +171,7 @@ const WD = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 const dm = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
 const wdOf = (iso: string) => WD[new Date(`${iso}T00:00:00Z`).getUTCDay()];
 
-/** Текст недельного отчёта по ЗП (HTML для Telegram). unpaid — сумма к выплате (выплаченные дни показываются, но в сумму не входят). */
+/** Текст недельного отчёта по ЗП (HTML для Telegram): все дни недели и итог. Выплаты кнопкой нет — расход владелец вносит в кассу вручную. */
 export function buildPayrollReport(weekStart: string, weekEnd: string, days: CourierDayPay[], s: PaySettings): { text: string; total: number } {
   const couriers = [...new Set(days.map((d) => d.courier))].sort();
   const lines = [`🛵 <b>ЗП курьера за ${dm(weekStart)}–${dm(weekEnd)}</b>`];
@@ -180,15 +181,15 @@ export function buildPayrollReport(weekStart: string, weekEnd: string, days: Cou
     lines.push('', couriers.length > 1 ? `<b>Курьер ${c}</b>` : '');
     let sum = 0;
     for (const d of mine) {
-      lines.push(`${wdOf(d.date)} ${dm(d.date)} — ${d.addresses} адр. · ${kmTxt(d.km)} · ${fmtRub(d.total)}${d.paid ? ' ✅ выплачено' : d.manual ? ' ✏️' : ''}${!d.paid && d.lunchSkip && d.date >= s.lunchFrom ? ' (без вычета обеда)' : ''}`);
-      if (!d.paid) sum += d.total;
+      lines.push(`${wdOf(d.date)} ${dm(d.date)} — ${d.addresses} адр. · ${kmTxt(d.km)} · ${fmtRub(d.total)}${d.manual ? ' ✏️' : ''}${d.lunchSkip && d.date >= s.lunchFrom ? ' (без вычета обеда)' : ''}`);
+      sum += d.total;
     }
     if (couriers.length > 1) lines.push(`Итого курьер ${c}: ${fmtRub(sum)}`);
     total += sum;
   }
-  const lunchDays = days.filter((d) => !d.paid && d.lunch > 0);
+  const lunchDays = days.filter((d) => d.lunch > 0);
   if (lunchDays.length) lines.push('', `🍲 Обеды: −${fmtRub(lunchDays[0].lunch)} × ${lunchDays.length} дн.`);
-  lines.push('', `💰 <b>К выплате: ${fmtRub(total)}</b>`);
+  lines.push('', `💰 <b>Итого: ${fmtRub(total)}</b>`, 'Расход в кассу вносится вручную.');
   return { text: lines.filter((l, i, a) => !(l === '' && (a[i - 1] === '' || i === 0))).join('\n'), total };
 }
 

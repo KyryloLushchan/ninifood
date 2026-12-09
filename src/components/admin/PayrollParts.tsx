@@ -22,7 +22,7 @@ interface LogRow {
   by_email: string | null;
 }
 
-/** «ЗП курьера» за выбранный день во вкладке «Курьер»: строка расчёта по каждому курьеру; админ может поправить адреса и км до выплаты (журнал правок). */
+/** «ЗП курьера» за выбранный день во вкладке «Курьер»: строка расчёта по каждому курьеру; админ может поправить адреса и км, пока неделя не закрыта недельным отчётом (журнал правок). */
 export function CourierPayBlock({ date, refreshKey }: { date: string; refreshKey: unknown }) {
   const readOnly = useReadOnly();
   const [data, setData] = useState<PayrollData | null | undefined>(undefined);
@@ -62,7 +62,7 @@ export function CourierPayBlock({ date, refreshKey }: { date: string; refreshKey
     setEdit(null);
     void load();
   };
-  // Вычет обеда на день и курьера: галочка снимает/возвращает (запись в журнале правок; выплаченный день не меняется).
+  // Вычет обеда на день и курьера: галочка снимает/возвращает (запись в журнале правок; закрытый день не меняется).
   const toggleLunch = async (d: CourierDayPay, skip: boolean) => {
     setBusy(true);
     setError('');
@@ -90,7 +90,7 @@ export function CourierPayBlock({ date, refreshKey }: { date: string; refreshKey
           <div className="text-sm font-extrabold">💰 ЗП курьера{multi ? ` · курьер ${d.courier}` : ''}</div>
           <div className="text-[15px] font-bold">{payLine(d, data.pay)}</div>
           <div className="text-xs text-ink-muted">
-            {d.paid ? '✅ выплачено' : d.manual ? `✏️ правка вручную (расчёт: ${d.autoAddresses} адр., ${d.autoKm} км)` : d.snapshot ? 'расчёт зафиксирован; не выплачено' : 'расчёт по маршруту; не выплачено'}
+            {d.paid ? '🔒 неделя закрыта недельным отчётом — правки недоступны' : d.manual ? `✏️ правка вручную (расчёт: ${d.autoAddresses} адр., ${d.autoKm} км)` : d.snapshot ? 'расчёт зафиксирован' : 'расчёт по маршруту'}
             {d.snapshot && !d.paid && d.snapAt && ` · 🔒 ${new Intl.DateTimeFormat('ru', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(d.snapAt))} (при смене настроек не пересчитывается)`}
           </div>
           {(d.date >= data.pay.lunchFrom && data.pay.lunch > 0 || d.lunch > 0) && !d.paid && (
@@ -129,7 +129,7 @@ export function CourierPayBlock({ date, refreshKey }: { date: string; refreshKey
   );
 }
 
-/** «ЗП курьера» за период во вкладке «Деньги»: по дням и курьерам, итог к выплате и выплачено (расход «ЗП курьера» попадает в кассу и прибыль при выплате). */
+/** «ЗП курьера» за период во вкладке «Деньги»: по дням и курьерам и итог за период. В кассу и прибыль не попадает — расход вносится вручную. */
 export function PayrollCard({ from, to }: { from: string; to: string }) {
   const [data, setData] = useState<PayrollData | null | undefined>(undefined);
   const [error, setError] = useState('');
@@ -148,10 +148,9 @@ export function PayrollCard({ from, to }: { from: string; to: string }) {
 
   if (error) return <Err>{error}</Err>;
   if (data === undefined) return null;
-  if (data === null) return <Card><div className="text-sm text-ink-muted">ЗП курьера по дням показывается для периодов до 2 месяцев; выплаченные суммы — в расходах (категория «ЗП курьера»).</div></Card>;
+  if (data === null) return <Card><div className="text-sm text-ink-muted">ЗП курьера по дням показывается для периодов до 2 месяцев.</div></Card>;
   if (data.days.length === 0) return null;
-  const paid = data.days.filter((d) => d.paid).reduce((s, d) => s + d.total, 0);
-  const due = data.days.filter((d) => !d.paid).reduce((s, d) => s + d.total, 0);
+  const sum = data.days.reduce((s, d) => s + d.total, 0);
   const multi = new Set(data.days.map((d) => d.courier)).size > 1;
   return (
     <Card className="flex flex-col gap-1.5 divide-y divide-line">
@@ -159,18 +158,14 @@ export function PayrollCard({ from, to }: { from: string; to: string }) {
       <div className="flex flex-col gap-1 py-2 text-[13px]">
         {data.days.map((d) => (
           <div key={`${d.date}-${d.courier}`} className="flex flex-col">
-            <span className="font-bold">{dm(d.date)}{multi ? ` · курьер ${d.courier}` : ''}{d.paid ? ' ✅' : d.manual ? ' ✏️' : ''}</span>
+            <span className="font-bold">{dm(d.date)}{multi ? ` · курьер ${d.courier}` : ''}{d.manual ? ' ✏️' : ''}</span>
             <span className="text-ink-2">ЗП курьера: {payLine(d, data.pay)}</span>
           </div>
         ))}
       </div>
       <div className="flex justify-between pt-2 text-sm">
-        <span>К выплате</span>
-        <b>{fmtRub(due)}</b>
-      </div>
-      <div className="flex justify-between text-sm">
-        <span>Выплачено</span>
-        <b>{fmtRub(paid)}</b>
+        <span>Итого за период</span>
+        <b>{fmtRub(sum)}</b>
       </div>
     </Card>
   );

@@ -14,6 +14,7 @@ const mondayOf = (iso: string) => {
 
 /**
  * Недельный отчёт по ЗП курьера в группу Orders (cron: воскресенье 09:00 по Дананг-времени). Тело: {action:'weekly', date?}.
+ * Только уведомление (по дням + итог) без кнопок; при отправке дни недели закрываются от правок. В кассу ничего не пишется — расход вносится вручную.
  * По умолчанию — неделя Пн–Сб, закончившаяся накануне ближайшего воскресенья (для воскресенья — только что закончившаяся).
  * Доступ: заголовок x-cron-secret = CRON_SECRET (pg_cron) ИЛИ JWT админа; viewer и остальные — forbidden.
  */
@@ -52,13 +53,13 @@ Deno.serve(async (req) => {
   if (!p.days.length) return json({ ok: true, skipped: 'no_deliveries', week: monday });
 
   const { text, total } = buildPayrollReport(monday, saturday, p.days, p.pay);
-  if (total <= 0) return json({ ok: true, skipped: 'already_paid', week: monday });
 
-  const { data: existing } = await db.from('courier_payouts').select('id, status').eq('week_start', monday).maybeSingle();
-  if (existing?.status === 'paid' && !p.days.some((d) => !d.paid)) return json({ ok: true, skipped: 'already_paid', week: monday });
+  // Неделя уже отправлена и все её дни закрыты — повторно не шлём (в т.ч. недели, выплаченные кнопкой до 09.12.2026).
+  const { data: existing } = await db.from('courier_payouts').select('id, status, report_message_id').eq('week_start', monday).maybeSingle();
+  if (existing?.report_message_id && !p.days.some((d) => !d.paid)) return json({ ok: true, skipped: 'already_sent', week: monday });
   const { data: row, error } = await db
     .from('courier_payouts')
-    .upsert({ week_start: monday, week_end: saturday, amount: total, status: 'pending', report_text: text }, { onConflict: 'week_start' })
+    .upsert({ week_start: monday, week_end: saturday, amount: total, status: existing?.status === 'paid' ? 'paid' : 'closed', report_text: text }, { onConflict: 'week_start' })
     .select('id')
     .single();
   if (error || !row) {
@@ -66,14 +67,17 @@ Deno.serve(async (req) => {
     return json({ ok: false, code: 'server_error' }, 500);
   }
 
-  const adminUrl = `https://ninifoodvn.com/admin?tab=courier&date=${monday}`;
-  const r = await tg('sendMessage', {
-    chat_id: Deno.env.get('ORDERS_CHAT_ID')!,
-    text,
-    parse_mode: 'HTML',
-    disable_web_page_preview: true,
-    reply_markup: { inline_keyboard: [[{ text: '✅ Одобрить', callback_data: `p:ok:${row.id}` }, { text: '✏️ Открыть в админке', url: adminUrl }]] },
-  });
+  // Закрыть дни недели от правок: фиксируются адреса/км/сумма как в отчёте. В кассу ничего не пишется — расход владелец вносит вручную.
+  const closeDays = p.days.filter((d) => !d.paid).map((d) => ({ date: d.date, courier: d.courier, addresses: d.addresses, km: d.km, amount: d.total }));
+  if (closeDays.length) {
+    const { error: ce } = await db.rpc('courier_week_close', { p_payout: row.id, p_days: closeDays });
+    if (ce) {
+      console.error('courier_week_close failed:', ce.message);
+      return json({ ok: false, code: 'server_error' }, 500);
+    }
+  }
+
+  const r = await tg('sendMessage', { chat_id: Deno.env.get('ORDERS_CHAT_ID')!, text, parse_mode: 'HTML', disable_web_page_preview: true });
   if (!r.ok) {
     console.error('courier-payroll telegram failed:', r.description);
     return json({ ok: false, code: 'telegram_failed' }, 502);
