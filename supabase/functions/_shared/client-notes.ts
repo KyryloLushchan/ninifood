@@ -19,7 +19,7 @@ export interface SpecialNote {
 /** План дня (тот же, что у маршрута курьера) по уже загруженным строкам; null — нет координат кухни. */
 export function routePlanFromRows(p: { kitchen: any; couriers: 1 | 2; trip: any; override: any; deliveries: any[] }): RoutePlan | null {
   if (!p.kitchen) return null;
-  const plan = planDay(p.deliveries, { lat: (d: any) => d.lat, lng: (d: any) => d.lng, address: (d: any) => d.address, qty: (d: any) => d.qty, taxi: (d: any) => d.taxi === true }, p.kitchen, p.couriers, p.trip, p.override);
+  const plan = planDay(p.deliveries, { lat: (d: any) => d.lat, lng: (d: any) => d.lng, address: (d: any) => d.address, qty: (d: any) => d.qty, taxi: (d: any) => d.taxi === true, nick: (d: any) => d.telegram }, p.kitchen, p.couriers, p.trip, p.override);
   return buildRoutePlan('', plan as any, p.couriers);
 }
 

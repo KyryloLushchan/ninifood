@@ -5,7 +5,7 @@ import { parseTripSettings, type RouteOverride, type TripSettings } from './trip
 import type { LatLng } from './route.ts';
 import { nickKey, noteBody, noteNick } from './dated-notes.ts';
 
-const SETTING_KEYS = ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min'];
+const SETTING_KEYS = ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min', 'courier_home_lat', 'courier_home_lng', 'home_route_nicks', 'home_route_max'];
 
 /** Заказы new (⏳) + confirmed + delivered на дату (отменённые не считаются; delivered остаются в плане, чтобы рейсы не «плыли» в течение дня). */
 export async function loadDayRows(db: any, date: string): Promise<{ error: string | null; rows: any[] }> {

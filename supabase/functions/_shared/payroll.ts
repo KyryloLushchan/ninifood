@@ -2,7 +2,7 @@
 import { clientKey, computeDayPay, parsePaySettings, type CourierDayPay, type PayRow, type PaySettings } from './courier-pay.ts';
 import { parseTripSettings, type RouteOverride } from './trips.ts';
 
-const KEYS = ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min', 'courier_pay_per_address', 'courier_fuel_l100', 'courier_fuel_price', 'courier_pay_from', 'courier_lunch', 'courier_lunch_from'];
+const KEYS = ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min', 'courier_home_lat', 'courier_home_lng', 'home_route_nicks', 'home_route_max', 'courier_pay_per_address', 'courier_fuel_l100', 'courier_fuel_price', 'courier_pay_from', 'courier_lunch', 'courier_lunch_from'];
 
 export interface PayrollResult {
   days: CourierDayPay[];
@@ -42,7 +42,7 @@ export async function loadPayroll(db: any, datesIn: string[], opts: { fresh?: bo
     const override: RouteOverride | null = ov ? { couriers: ov.couriers === 2 ? 2 : 1, assign: ov.assign ?? {} } : null;
     const couriers: 1 | 2 = override?.couriers ?? defCouriers;
     days.push(
-      ...computeDayPay(date, items, { lat: (r) => r.lat, lng: (r) => r.lng, address: (r) => r.address, qty: (r) => r.qty, taxi: (r) => r.taxi }, (r) => clientKey(r.telegram), kitchen, couriers, trip, override, pay, pays),
+      ...computeDayPay(date, items, { lat: (r) => r.lat, lng: (r) => r.lng, address: (r) => r.address, qty: (r) => r.qty, taxi: (r) => r.taxi, nick: (r) => r.telegram }, (r) => clientKey(r.telegram), kitchen, couriers, trip, override, pay, pays),
     );
   }
   return { days, pay };

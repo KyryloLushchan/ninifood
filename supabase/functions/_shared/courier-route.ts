@@ -142,7 +142,7 @@ const fullText = (label: string, s: { headShown: string; body: string; first?: s
 
 /** Ссылки Google Maps рейса (вьетнамский вариант `tripLinks`). Рейсы всегда замкнуты: бếp → … → bếp. */
 const tripLinksVi = (t: Parameters<typeof tripLinks>[0]) =>
-  `🗺 ${t.links.length === 1 ? `<a href="${hrefAmp(t.links[0])}">${VI.openMaps}</a>` : t.links.map((u, i) => `<a href="${hrefAmp(u)}">${VI.part(i + 1, t.links.length)}</a>`).join(' · ')} (${VI.kitchenRoundTrip})`;
+  `🗺 ${t.links.length === 1 ? `<a href="${hrefAmp(t.links[0])}">${VI.openMaps}</a>` : t.links.map((u, i) => `<a href="${hrefAmp(u)}">${VI.part(i + 1, t.links.length)}</a>`).join(' · ')} (${t.endHome ? VI.kitchenToHome : VI.kitchenRoundTrip})`;
 /** Такси для курьера на вьетнамском. */
 const taxiLineVi = (d: ReportDelivery) => {
   const url = mapUrl(d.lat, d.lng, d.place_id);
@@ -300,7 +300,7 @@ const plainDelivery = async (db: any, date: string, forceCl?: CL) => {
   if (day.error) throw new Error(day.error);
   const p = await loadDayPlan(db, date, day.rows);
   if (!p.kitchen) return null;
-  const plan = planDay(p.deliveries, { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty, taxi: (d) => d.taxi === true }, p.kitchen, p.couriers, p.trip, p.override);
+  const plan = planDay(p.deliveries, { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty, taxi: (d) => d.taxi === true, nick: (d) => d.telegram }, p.kitchen, p.couriers, p.trip, p.override);
   return buildRoutePlan(date, plan, p.couriers, cl);
 };
 

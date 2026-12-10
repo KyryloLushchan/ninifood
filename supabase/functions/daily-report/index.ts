@@ -108,7 +108,7 @@ Deno.serve(async (req) => {
     try {
       const p = await loadPlan(rows);
       if (p.kitchen) {
-        const plan = planDay(p.deliveries, { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty, taxi: (d) => d.taxi === true }, p.kitchen, p.couriers, p.trip, p.override);
+        const plan = planDay(p.deliveries, { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty, taxi: (d) => d.taxi === true, nick: (d) => d.telegram }, p.kitchen, p.couriers, p.trip, p.override);
         trips = plan.couriers.map((c) => c.trips.map((t) => ({ portions: t.portions, pending: t.stops.reduce((n, s) => n + s.stop.items.filter((x) => x.status === 'new').reduce((a, x) => a + x.qty, 0), 0) })));
         unplaced = plan.noPoint.reduce((n, d) => n + d.qty, 0);
         taxiQty = plan.taxi.reduce((n, d) => n + d.qty, 0);

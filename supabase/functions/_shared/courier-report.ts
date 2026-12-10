@@ -168,9 +168,9 @@ function pack(pieces: string[]): string[] {
 
 export const hrefAmp = (u: string) => u.replace(/&/g, '&amp;');
 
-/** Ссылки Google Maps рейса (по частям, если точек больше лимита ссылки): замкнутый — до кухни, открытый — до последней точки. */
+/** Ссылки Google Maps рейса (по частям, если точек больше лимита ссылки): замкнутый — до кухни, «по дороге домой» — до дома курьера. */
 export const tripLinks = (t: CourierTrips<ReportDelivery>['trips'][number]) =>
-  `🗺 ${t.links.length === 1 ? `<a href="${hrefAmp(t.links[0])}">Открыть в Google Maps</a>` : t.links.map((u, i) => `<a href="${hrefAmp(u)}">Часть ${i + 1}/${t.links.length}</a>`).join(' · ')} (кухня → … → кухня)`;
+  `🗺 ${t.links.length === 1 ? `<a href="${hrefAmp(t.links[0])}">Открыть в Google Maps</a>` : t.links.map((u, i) => `<a href="${hrefAmp(u)}">Часть ${i + 1}/${t.links.length}</a>`).join(' · ')} (${t.endHome ? 'кухня → … → дом курьера' : 'кухня → … → кухня'})`;
 
 /** Блок курьера: рейсы («🚚 Рейс N — порц. · км · время»), точки со сквозной нумерацией и временем, ссылки рейса в его конце. */
 function courierBlock(cr: CourierTrips<ReportDelivery>, couriers: 1 | 2, index: number): string[] {
@@ -219,7 +219,7 @@ export function buildCourierReport(
     return pack([[`📦 <b>Доставки на ${label} — ${from}–${to}</b>`, totals(list, list.length)].join('\n'), ...list.map((d, i) => entry(d, String(i + 1))), ...off.map(taxiLine)]);
   }
 
-  const plan = planDay([...deliveries].sort(byNumber), { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty, taxi: (d) => d.taxi === true }, kitchen, couriers, opts.trip, opts.override);
+  const plan = planDay([...deliveries].sort(byNumber), { lat: (d) => d.lat, lng: (d) => d.lng, address: (d) => d.address, qty: (d) => d.qty, taxi: (d) => d.taxi === true, nick: (d) => d.telegram }, kitchen, couriers, opts.trip, opts.override);
   const stopsTotal = plan.couriers.reduce((s, c) => s + c.trips.reduce((n, t) => n + t.stops.length, 0), 0) + plan.noPoint.length;
   const placed = plan.couriers.flatMap((c) => c.trips.flatMap((t) => t.stops.flatMap((s) => mergeSameClient(s.stop.items)))).concat(plan.noPoint);
   const tripsTotal = plan.couriers.reduce((n, c) => n + c.trips.length, 0);
