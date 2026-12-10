@@ -5,6 +5,7 @@ import { ruError } from '@/lib/admin/errors';
 import { adminDb } from '@/lib/admin/client';
 import { labelFull, labelShort } from '@/lib/dates';
 import { DiscountCard } from './DiscountCard';
+import { HomeRouteCard } from './HomeRouteCard';
 import { KitchenNotesCard } from './KitchenNotesCard';
 import { CourierClientNotesCard } from './CourierClientNotesCard';
 import { VipCard } from './VipCard';
@@ -382,9 +383,10 @@ export function SettingsTab() {
             <input className={inputCls} inputMode={f.kind === 'time' ? 'text' : 'decimal'} value={values[f.key] ?? TRIP_DEFAULTS[f.key]} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
           </div>
         ))}
-        <div className="text-xs text-ink-muted">Расстояние — по прямой × коэффициент, платных карт нет. Рейс — это порции за один выезд; промежуточные рейсы возвращаются на кухню, последний — нет.</div>
+        <div className="text-xs text-ink-muted">Расстояние — по прямой × коэффициент, платных карт нет. Рейс — это порции за один выезд; все рейсы возвращаются на кухню (кроме «По дороге домой»).</div>
         <Btn onClick={saveTrips} disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить рейсы'}</Btn>
       </Card>
+      <HomeRouteCard />
       <KitchenNotesCard />
         <CourierClientNotesCard />
       <VipCard />

@@ -67,6 +67,7 @@ export const VI = {
   openMaps: 'Mở Google Maps',
   part: (i: number, n: number) => `Phần ${i}/${n}`,
   kitchenRoundTrip: 'bếp → … → bếp',
+  kitchenToHome: 'bếp → … → nhà',
   routeOn: (label: string) => `Lộ trình ngày ${label}`,
   routeTotals: (trips: number, stops: number, portions: number) => `số chuyến: ${trips} · số điểm giao: ${stops} · số suất: ${portions}`,
   routeChanged: '⚠️ <b>Lộ trình đã thay đổi</b>',

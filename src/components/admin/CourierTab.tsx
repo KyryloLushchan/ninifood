@@ -79,7 +79,7 @@ export function CourierTab() {
 
   // Кухня, число курьеров и параметры рейсов — из Настроек; переключатель ниже действует только на выбранную дату.
   const loadSettings = useCallback((initial: boolean) => {
-    adminDb.from('settings').select('key, value').in('key', ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min']).then(({ data }) => {
+    adminDb.from('settings').select('key, value').in('key', ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min', 'courier_home_lat', 'courier_home_lng', 'home_route_nicks', 'home_route_max']).then(({ data }) => {
       const c = Object.fromEntries((data ?? []).map((r) => [r.key, r.value]));
       setTrip(parseTripSettings(c));
       const lat = Number(c.kitchen_lat);
@@ -160,7 +160,7 @@ export function CourierTab() {
   const plan = useMemo(
     () =>
       kitchen && rows
-        ? planDay([...rows].sort((a, b) => a.orders.order_number.localeCompare(b.orders.order_number)), { lat: (r) => r.orders.lat, lng: (r) => r.orders.lng, address: (r) => r.orders.address, qty: (r) => r.qty, taxi: (r) => r.orders.taxi === true }, kitchen, couriers, trip, override)
+        ? planDay([...rows].sort((a, b) => a.orders.order_number.localeCompare(b.orders.order_number)), { lat: (r) => r.orders.lat, lng: (r) => r.orders.lng, address: (r) => r.orders.address, qty: (r) => r.qty, taxi: (r) => r.orders.taxi === true, nick: (r) => r.orders.telegram }, kitchen, couriers, trip, override)
         : null,
     [rows, kitchen, couriers, trip, override],
   );
@@ -448,7 +448,7 @@ export function CourierTab() {
                 <div className="flex flex-wrap gap-2">
                   {t.links.map((u, i) => (
                     <a key={u} href={u} target="_blank" rel="noreferrer" className="flex min-h-11 flex-1 items-center justify-center rounded-md2 border-2 border-accent px-4 text-[15px] font-extrabold text-accent hover:bg-accent-soft/60 hover:no-underline">
-                      🗺 Маршрут рейса {ti + 1}{t.links.length > 1 ? ` · часть ${i + 1}/${t.links.length}` : ''} (с возвратом)
+                      🗺 Маршрут рейса {ti + 1}{t.links.length > 1 ? ` · часть ${i + 1}/${t.links.length}` : ''} {t.endHome ? '(до дома курьера)' : '(с возвратом)'}
                     </a>
                   ))}
                 </div>

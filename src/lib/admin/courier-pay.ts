@@ -1,7 +1,7 @@
 // ЗП курьера: чистые функции (без сети и БД).
 // ВАЖНО: файл дублируется в src/lib/admin/courier-pay.ts (админка) — править оба одинаково (сверка: diff, различается только строка импорта).
-import type { Access, LatLng } from './route';
-import { planDay, stopKey, type RouteOverride, type TripSettings } from './trips';
+import type { LatLng } from './route';
+import { planDay, stopKey, type RouteOverride, type TripAccess, type TripSettings } from './trips';
 
 export interface PaySettings {
   /** Оплата за адрес, ₫. */
@@ -104,13 +104,13 @@ export function countAddresses<T>(stops: { stop: { items: T[]; lat: number; lng:
 
 /**
  * ЗП курьеров за день. items — доставки дня, за которые платим (подтверждённые и доставленные; новые/отменённые не входят).
- * Адреса и км — по тому же плану рейсов, что в отчёте (`planDay`, с ручным распределением); км включают возвраты на кухню между рейсами; отрезок «последний заказ → финиш (дом)» в км не входит
- * (последний рейс — без возврата). «Такси» (зона FPT и вручную) в ЗП не входит совсем — ни адрес, ни км (с 09.12.2026). rows — ручные правки и выплаты по (дата, курьер).
+ * Адреса и км — по тому же плану рейсов, что в отчёте (`planDay`, с ручным распределением); км включают возвраты на кухню (в т.ч. после последнего рейса);
+ * при «по дороге домой» вместо возврата последнего рейса — отрезок до дома курьера. «Такси» (зона FPT и вручную) в ЗП не входит совсем — ни адрес, ни км (с 09.12.2026). rows — ручные правки и выплаты по (дата, курьер).
  */
 export function computeDayPay<T>(
   date: string,
   items: T[],
-  a: Access<T>,
+  a: TripAccess<T>,
   client: (t: T) => string,
   kitchen: LatLng,
   couriers: 1 | 2,

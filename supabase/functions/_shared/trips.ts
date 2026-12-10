@@ -15,9 +15,13 @@ export interface TripSettings {
   deadlineMin: number;
   /** Пауза между рейсами (перезагрузка на кухне), мин. */
   gapMin: number;
+  /** «По дороге домой»: дом курьера (settings.courier_home_lat/lng), ники клиентов (settings.home_route_nicks) и лимит порций без ящика (settings.home_route_max). */
+  home: LatLng | null;
+  homeNicks: string[];
+  homeMax: number;
 }
 
-export const DEFAULT_TRIP_SETTINGS: TripSettings = { capacity: 18, speedKmh: 25, stopMin: 4, roadFactor: 1.3, departMin: 13 * 60, deadlineMin: 16 * 60, gapMin: 10 };
+export const DEFAULT_TRIP_SETTINGS: TripSettings = { capacity: 18, speedKmh: 25, stopMin: 4, roadFactor: 1.3, departMin: 13 * 60, deadlineMin: 16 * 60, gapMin: 10, home: null, homeNicks: [], homeMax: 4 };
 
 /** Зона FPT City: доставки с координатами внутри (по прямой от центра, км) — всегда «Такси», в рейсы и км не входят. */
 export const FPT_ZONE = { lat: 15.9824019, lng: 108.2603871, radiusKm: 3 };
@@ -43,8 +47,20 @@ export function parseTripSettings(s: Record<string, string | undefined>): TripSe
     departMin: hm(s.depart_time, d.departMin),
     deadlineMin: hm(s.deadline_time, d.deadlineMin),
     gapMin: num(s.trip_gap_min, d.gapMin, 0, 120),
+    home: homePoint(s.courier_home_lat, s.courier_home_lng),
+    homeNicks: [...new Set((s.home_route_nicks ?? '').split(/[\s,;]+/).map(normNick).filter(Boolean))],
+    homeMax: Math.round(num(s.home_route_max, d.homeMax, 1, 50)),
   };
 }
+
+/** Ник Telegram для сравнения: нижний регистр, без @, t.me/ и пробелов. */
+export const normNick = (v: string | null | undefined) => String(v ?? '').trim().toLowerCase().replace(/^(https?:\/\/)?(t\.me\/)?@?/, '').replace(/\s+/g, '');
+
+const homePoint = (la: string | undefined, ln: string | undefined): LatLng | null => {
+  const lat = Number((la ?? '').replace(',', '.'));
+  const lng = Number((ln ?? '').replace(',', '.'));
+  return (la ?? '').trim() && (ln ?? '').trim() && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+};
 
 export const hhmm = (min: number) => {
   const m = Math.round(min);
@@ -64,8 +80,10 @@ export interface Trip<T> {
   km: number;
   startMin: number;
   endMin: number;
-  /** Рейс всегда кухня → точки → кухня (возврат на кухню входит в `km`). */
+  /** Рейс кухня → точки → кухня (возврат на кухню входит в `km`); false — последний рейс «по дороге домой». */
   closed: boolean;
+  /** «По дороге домой»: рейс заканчивается у дома курьера (отрезок до дома входит в `km`, по нему ЗП). */
+  endHome?: boolean;
   overCapacity: boolean;
   /** Ссылки Google Maps (по LINK_STOPS остановок в части). */
   links: string[];
@@ -89,6 +107,10 @@ export interface DayPlan<T> {
   taxi: T[];
   /** Использовано ручное распределение. */
   manual: boolean;
+}
+/** Доступ к доставке для плана: как `Access` + ник Telegram (для правила «по дороге домой»). */
+export interface TripAccess<T> extends Access<T> {
+  nick?: (t: T) => string | null | undefined;
 }
 /** Ручное распределение дня: ключ точки (`stopKey`) → курьер и номер рейса. */
 export interface RouteOverride {
@@ -477,27 +499,157 @@ function planTwo<T>(c: Ctx<T>): CourierTrips<T>[] {
 }
 
 /**
+ * «По дороге домой»: точка клиента из settings.home_route_nicks едет без ящика, если у курьера один, порций за день больше вместимости
+ * рейса и у точки ≤ home_route_max порций. Возвращает индекс точки или -1 (правило не применяется).
+ */
+function homeStopIndex<T>(c: Ctx<T>, a: TripAccess<T>, couriers: 1 | 2): number {
+  const st = c.st;
+  if (couriers !== 1 || !st.home || !st.homeNicks.length || !a.nick || c.stops.length < 2) return -1;
+  const P = c.stops.reduce((s, x) => s + x.portions, 0);
+  if (P <= st.capacity) return -1;
+  return c.stops.findIndex((s) => s.items.length > 0 && s.portions <= st.homeMax && s.items.every((x) => st.homeNicks.includes(normNick(a.nick!(x)))));
+}
+
+/** Порядок точек кухня → idx → h (h — последняя), кратчайший путь: до 11 точек точно, иначе nearest neighbor + 2-opt. */
+function pathTo<T>(c: Ctx<T>, idx: number[], h: number): number[] {
+  const m = idx.length;
+  if (m <= 1) return [...idx];
+  const S = (i: number) => c.stops[idx[i]];
+  const cost = (ord: number[]) => {
+    let km = 0;
+    let prev: LatLng = c.kitchen;
+    for (const i of ord) {
+      km += c.km(prev, c.stops[i]);
+      prev = c.stops[i];
+    }
+    return km + c.km(prev, c.stops[h]);
+  };
+  if (m <= 11) {
+    const N = 1 << m;
+    const dp = new Float64Array(N * m).fill(Infinity);
+    const par = new Int8Array(N * m).fill(-1);
+    for (let j = 0; j < m; j++) dp[(1 << j) * m + j] = c.km(c.kitchen, S(j));
+    for (let mask = 1; mask < N; mask++) {
+      for (let j = 0; j < m; j++) {
+        const cur = dp[mask * m + j];
+        if (!(mask & (1 << j)) || cur === Infinity) continue;
+        for (let n = 0; n < m; n++) {
+          if (mask & (1 << n)) continue;
+          const v = cur + c.km(S(j), S(n));
+          if (v < dp[(mask | (1 << n)) * m + n] - 1e-12) {
+            dp[(mask | (1 << n)) * m + n] = v;
+            par[(mask | (1 << n)) * m + n] = j;
+          }
+        }
+      }
+    }
+    let bj = 0;
+    let bv = Infinity;
+    for (let j = 0; j < m; j++) {
+      const v = dp[(N - 1) * m + j] + c.km(S(j), c.stops[h]);
+      if (v < bv - 1e-12) {
+        bv = v;
+        bj = j;
+      }
+    }
+    const seq: number[] = [];
+    let mask = N - 1;
+    let j = bj;
+    while (j >= 0) {
+      seq.push(idx[j]);
+      const pj = par[mask * m + j];
+      mask ^= 1 << j;
+      j = pj;
+    }
+    return seq.reverse();
+  }
+  const left = [...idx];
+  let order: number[] = [];
+  let cur: LatLng = c.kitchen;
+  while (left.length) {
+    let bi = 0;
+    for (let i = 1; i < left.length; i++) if (c.km(cur, c.stops[left[i]]) < c.km(cur, c.stops[left[bi]])) bi = i;
+    const [x] = left.splice(bi, 1);
+    order.push(x);
+    cur = c.stops[x];
+  }
+  let improved = true;
+  let guard = 0;
+  while (improved && guard++ < 100) {
+    improved = false;
+    for (let i = 0; i < order.length - 1; i++) {
+      for (let j = i + 1; j < order.length; j++) {
+        const cand = [...order.slice(0, i), ...order.slice(i, j + 1).reverse(), ...order.slice(j + 1)];
+        if (cost(cand) + 1e-9 < cost(order)) {
+          order = cand;
+          improved = true;
+        }
+      }
+    }
+  }
+  return order;
+}
+
+/** Последний рейс курьера + точка h последней, дальше — дом курьера (без возврата на кухню). Порции h в вместимость не входят. */
+function withHome<T>(c: Ctx<T>, cr: CourierTrips<T>, h: number, home: LatLng): CourierTrips<T> {
+  const trips = [...cr.trips];
+  const li = trips.length - 1;
+  const last = trips[li];
+  const order = [...pathTo(c, last.stops.map((s) => c.stops.indexOf(s.stop)), h), h];
+  let t = 0;
+  let km = 0;
+  let prev: LatLng = c.kitchen;
+  const stops: TimedStop<T>[] = [];
+  for (const i of order) {
+    const s = c.stops[i];
+    t += c.drive(prev, s);
+    km += c.km(prev, s);
+    stops.push({ stop: s, key: stopKey(s), arriveMin: last.startMin + t });
+    t += c.st.stopMin;
+    prev = s;
+  }
+  t += c.drive(prev, home);
+  km += c.km(prev, home);
+  const ordered = order.map((i) => c.stops[i]);
+  trips[li] = {
+    stops,
+    portions: last.portions + c.stops[h].portions,
+    km,
+    startMin: last.startMin,
+    endMin: last.startMin + t,
+    closed: false,
+    endHome: true,
+    overCapacity: last.portions > c.st.capacity,
+    links: directionsLinks(c.kitchen, [...ordered, home]),
+  };
+  return summarize(c, trips, cr.candidates);
+}
+
+/**
  * План дня: точки (одинаковые координаты/адрес — одна точка, не делится) → 1 или 2 курьера → рейсы у каждого.
  * Есть применимое ручное распределение — оно; иначе авто. Доставки без координат — в noPoint; «Такси» (`Access.taxi`) — в taxi, в планирование не входят.
  */
-export function planDay<T>(all: T[], a: Access<T>, kitchen: LatLng, couriers: 1 | 2, st: TripSettings, override?: RouteOverride | null): DayPlan<T> {
+export function planDay<T>(all: T[], a: TripAccess<T>, kitchen: LatLng, couriers: 1 | 2, st: TripSettings, override?: RouteOverride | null): DayPlan<T> {
   const isTaxi = (x: T) => a.taxi?.(x) === true || inZone(a.lat(x), a.lng(x), FPT_ZONE);
   const taxi = all.filter(isTaxi);
   const items = all.filter((x) => !isTaxi(x));
   const { stops, noPoint } = groupStops(items, a);
   if (!stops.length) return { couriers: [], noPoint, taxi, manual: false };
   const c = new Ctx(stops, kitchen, st);
+  // «По дороге домой» (1 курьер): точка h не входит в рейсы по вместимости, затем ставится последней в последний рейс, финиш — дом курьера
+  const h = homeStopIndex(c, a, couriers);
+  const home = (cr: CourierTrips<T> | null) => (cr && h >= 0 ? withHome(c, cr, h, st.home!) : cr);
   if (overrideApplies(stops, override, couriers)) {
     const asg = assignmentFor(c, override);
     const out: CourierTrips<T>[] = [];
     for (let ci = 1; ci <= couriers; ci++) {
-      const sub = stops.map((_, i) => i).filter((i) => Math.min(couriers, Math.max(1, asg[i].c)) === ci);
-      const r = planManual(c, sub, (i) => asg[i].t);
+      const sub = stops.map((_, i) => i).filter((i) => i !== h && Math.min(couriers, Math.max(1, asg[i].c)) === ci);
+      const r = home(planManual(c, sub, (i) => asg[i].t));
       if (r) out.push(r);
     }
     return { couriers: out, noPoint, taxi, manual: true };
   }
-  if (couriers === 1 || stops.length < 2) return { couriers: [planCourier(c, c.sorted)!], noPoint, taxi, manual: false };
+  if (couriers === 1 || stops.length < 2) return { couriers: [home(planCourier(c, c.sorted.filter((i) => i !== h)))!], noPoint, taxi, manual: false };
   return { couriers: planTwo(c), noPoint, taxi, manual: false };
 }
 
