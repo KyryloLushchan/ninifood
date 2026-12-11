@@ -456,7 +456,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.courier-route]
-verify_jwt = true
+verify_jwt = false
 
 [functions.renewal-followup]
 verify_jwt = false
