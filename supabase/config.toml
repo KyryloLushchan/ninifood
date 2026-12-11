@@ -467,6 +467,9 @@ verify_jwt = false
 [functions.restore-order]
 verify_jwt = false
 
+[functions.order-refresh]
+verify_jwt = false
+
 [functions.tg-resend]
 verify_jwt = false
 
