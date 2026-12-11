@@ -13,6 +13,7 @@ import { errMsg } from '../_shared/redact.ts';
  * sync — сверка уже опубликованного маршрута с планом (cron каждые 3 минуты; без опубликованного маршрута ничего не делает);
  * publish — опубликовать, если ещё нет; republish — «❌ Неактуально» на старые сообщения и отправка заново (кнопка в админке, с подтверждением).
  * Доступ: x-cron-secret = CRON_SECRET (pg_cron) ИЛИ JWT админа; viewer и остальные — forbidden.
+ * verify_jwt = false (config.toml): cron шлёт только x-cron-secret, без Authorization — иначе шлюз отвечает 401.
  */
 Deno.serve(async (req) => {
   const cors = { ...corsFor(req.headers.get('origin')), 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-cron-secret' };
