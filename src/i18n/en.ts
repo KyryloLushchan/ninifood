@@ -25,6 +25,7 @@ export const en: Record<TKey, string> = {
   'photo.hero': 'photo: 4-course lunch on a table',
   'photo.dish': 'dish photo',
   'home.heroTitle': 'Order for today — until 9:00',
+  'home.heroTitleNext': 'Order today — we deliver tomorrow',
   'home.heroText': 'Home-style lunch of 4 dishes: soup, main, salad and dessert',
   'home.heroCta': 'Order for {day}',
   'home.menuTitle': 'Menu for the week',
