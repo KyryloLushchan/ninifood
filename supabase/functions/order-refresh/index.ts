@@ -5,6 +5,7 @@ import { safeEqual } from '../_shared/security.ts';
 import { esc, tg } from '../_shared/telegram.ts';
 import { buildOrderText, getDeliveryHours, type OrderRow } from '../_shared/order-text.ts';
 import { replyOrders, short } from '../_shared/edit-notice.ts';
+import { notifyKitchenAfterFinal } from '../_shared/kitchen-change.ts';
 import { statusView } from './view.ts';
 
 /**
@@ -13,6 +14,8 @@ import { statusView } from './view.ts';
  * Тело: {order: "NF-1186", note?: "дни 12.12 → 18.12"} — note (≤ 300) даёт ответ под сообщением «✏️ Изменено: …».
  * Доступ: x-cron-secret = CRON_SECRET или JWT админа (viewer и остальные — 403). verify_jwt = false (config.toml).
  * Нет сообщения (tg_message_id пусто) — ничего не правит (`no_message`; досылает tg-resend).
+ * kitchen (необязательно): {date: "2026-12-12", changes: ["@ник −2 порц. (…)"]} — после итога кухне (сегодня, с 09:00) шлёт в Ops
+ * «⚠️ Изменение после итога» + новый итог (тот же подсчёт, что change-portions: new + confirmed + delivered + доп. порции); иначе `skipped`.
  */
 Deno.serve(async (req) => {
   const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -28,10 +31,16 @@ Deno.serve(async (req) => {
 
   let number = '';
   let note = '';
+  let kitchen: { date: string; changes: string[] } | null = null;
   try {
     const b = await req.json();
     number = String(b?.order ?? '').trim().toUpperCase();
     note = typeof b?.note === 'string' ? b.note.trim() : '';
+    const k = b?.kitchen;
+    if (k && typeof k.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k.date) && Array.isArray(k.changes)) {
+      const changes = k.changes.map((x: unknown) => String(x ?? '').trim()).filter(Boolean).slice(0, 10).map((x: string) => esc(short(x, 200)));
+      if (changes.length) kitchen = { date: k.date, changes };
+    }
   } catch { /* пустое тело */ }
   if (!/^NF-\d+$/.test(number)) return json({ ok: false, code: 'bad_order' }, 400);
 
@@ -62,7 +71,9 @@ Deno.serve(async (req) => {
     let reply: 'sent' | 'failed' | 'skipped' = 'skipped';
     if (note) reply = (await replyOrders(`✏️ <b>${esc(number)}</b> — изменено: ${esc(short(note, 300))}`, o.tg_message_id, 'order-refresh')) ? 'sent' : 'failed';
 
-    return json({ ok: edited !== 'failed', message: edited, reply }, edited === 'failed' ? 502 : 200);
+    const kitchenRes = kitchen ? await notifyKitchenAfterFinal(db, kitchen.date, kitchen.changes) : 'skipped';
+
+    return json({ ok: edited !== 'failed', message: edited, reply, kitchen: kitchenRes }, edited === 'failed' ? 502 : 200);
   } catch (e) {
     console.error('order-refresh failed:', errMsg(e));
     return json({ ok: false, code: 'server_error' }, 500);
