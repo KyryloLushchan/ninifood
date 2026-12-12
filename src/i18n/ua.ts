@@ -25,6 +25,7 @@ export const ua: Record<TKey, string> = {
   'photo.hero': 'фото: обід із 4 страв на столі',
   'photo.dish': 'фото страви',
   'home.heroTitle': 'Замовлення на сьогодні — до 9:00',
+  'home.heroTitleNext': 'Замовте сьогодні — привеземо завтра',
   'home.heroText': 'Домашній обід із 4 страв: суп, основне, салат і десерт',
   'home.heroCta': 'Замовити на {day}',
   'home.menuTitle': 'Меню на тиждень',

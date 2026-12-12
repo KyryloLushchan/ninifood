@@ -67,6 +67,8 @@ interface AppValue {
   isVip: boolean;
   /** Сегодняшний день доступен для заказа: до 09:00 по Дананг-времени (или VIP). Дальше сегодня — серая ячейка. */
   todayOpen: boolean;
+  /** Для заголовка Главной: сейчас до 09:00 (Дананг) и сегодня рабочий день (не Вс, не закрытый, не позже последнего дня). VIP не учитывается. */
+  todayBeforeCutoff: boolean;
   /** Открыть экран входа/регистрации; после успеха или «назад» вернёмся на текущий экран. */
   openAuth: () => void;
   closeAuth: () => void;
@@ -383,6 +385,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const to = addDays(from, SUB_WINDOW_DAYS - 1);
     return [...closed].filter((d) => d >= from && d <= to && !isSunday(d) && (!lastDay || d <= lastDay)).sort();
   }, [today, todayOpen, closed, lastDay]);
+  const todayBeforeCutoff = !!today && cutoffOpen && !isSunday(today) && !closed.has(today) && (!lastDay || today <= lastDay);
   const availableDays = useMemo(
     () =>
       today
@@ -612,6 +615,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     customer,
     isVip,
     todayOpen,
+    todayBeforeCutoff,
     discount,
     openAuth,
     closeAuth,
