@@ -100,6 +100,7 @@ export const ua: Record<TKey, string> = {
   'checkout.hotel': 'Готель',
   'checkout.comment': 'Коментар',
   'checkout.cutlery': "Покласти одноразові прибори",
+  'checkout.clearMine': "Очистити мої дані",
   'checkout.required': 'Заповніть поле',
   'checkout.payTitle': 'Оплата',
   'checkout.payQr': 'QR-переказ',

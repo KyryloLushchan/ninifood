@@ -108,6 +108,7 @@ export const ru = {
   'checkout.hotel': 'Отель',
   'checkout.comment': 'Комментарий',
   'checkout.cutlery': "Положить одноразовые приборы",
+  'checkout.clearMine': "Очистить мои данные",
   'checkout.required': 'Заполните поле',
   'checkout.payTitle': 'Оплата',
   'checkout.payQr': 'QR-перевод',

@@ -100,6 +100,7 @@ export const en: Record<TKey, string> = {
   'checkout.hotel': 'Hotel',
   'checkout.comment': 'Comment',
   'checkout.cutlery': "Add disposable cutlery",
+  'checkout.clearMine': "Clear my details",
   'checkout.required': 'Please fill in this field',
   'checkout.payTitle': 'Payment',
   'checkout.payQr': 'QR transfer',

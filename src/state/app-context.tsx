@@ -18,6 +18,7 @@ import { phoneDigits } from '@/lib/phone';
 import { DRAFT_ID_RE, fetchDraft } from '@/lib/order-draft';
 import { fetchRenewal, RENEWAL_RE } from '@/lib/renewal';
 import { clearOrderState, loadOrderState, saveOrderState } from '@/lib/order-state';
+import { clearMyDetails as clearMyDetailsStore, loadMyDetails, saveMyDetails, type MyDetails } from '@/lib/my-details';
 import { captureSource, trackCheckoutOpen } from '@/lib/ad-source';
 
 export type Screen = 'home' | 'order' | 'checkout' | 'payment' | 'thanks' | 'orders' | 'auth';
@@ -45,6 +46,26 @@ function prefillContact(c: Contact, cust: CustomerProfile): Contact {
 }
 const prefillPlace = (cust: CustomerProfile): PlaceInfo | null =>
   cust.placeId && cust.lat != null && cust.lng != null && cust.address ? { placeId: cust.placeId, text: cust.address, lat: cust.lat, lng: cust.lng } : null;
+
+/** Данные с устройства (прошлый заказ) — в пустые поля; ник с устройства важнее ника из Telegram Mini App. */
+function deviceContact(c: Contact, d: MyDetails, tgNick: string): Contact {
+  return {
+    telegram: d.telegram && (!c.telegram || c.telegram === tgNick) ? d.telegram : c.telegram,
+    phone: c.phone || d.phone,
+    address: c.address || d.address,
+    hotel: c.hotel || d.hotel,
+    comment: c.comment || d.comment,
+  };
+}
+
+/** Новое оформление: устройство → профиль (только пустые поля) → ник из Telegram. */
+function freshForm(d: MyDetails | null, cust: CustomerProfile | null): { contact: Contact; place: PlaceInfo | null; cutlery: boolean } {
+  let contact = d ? deviceContact(EMPTY_CONTACT, d, '') : EMPTY_CONTACT;
+  if (cust) contact = prefillContact(contact, cust);
+  contact = withTgNick(contact);
+  const place = d?.place && d.place.text === contact.address ? d.place : cust && contact.address === cust.address ? prefillPlace(cust) : null;
+  return { contact, place, cutlery: d ? d.cutlery : cust ? cust.cutlery : false };
+}
 
 export interface PlacedOrder {
   orderId: string;
@@ -120,6 +141,10 @@ interface AppValue {
   setCaptcha: (t: string | null) => void;
   /** Счётчик запросов нового токена Turnstile (виджет сбрасывается при каждом изменении). */
   captchaReset: number;
+  /** На устройстве есть сохранённые «мои данные» (после прошлого заказа) — на оформлении видна ссылка «Очистить мои данные». */
+  hasMyDetails: boolean;
+  /** Удалить «мои данные» с устройства и очистить поля, которые из них подставлены. */
+  clearMyDetails: () => void;
   /** Одноразовые приборы (по умолчанию выключено; у вошедшего — последнее значение из профиля). */
   cutlery: boolean;
   setCutlery: (v: boolean) => void;
@@ -183,6 +208,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const transportRef = useRef<'form' | 'json'>('form'); // после первого сетевого сбоя переходим на запасной JSON-канал
   captchaRef.current = captcha;
   const [cutlery, setCutlery] = useState(false);
+  const [myDetails, setMyDetails] = useState<MyDetails | null>(null);
+  const myDetailsRef = useRef<MyDetails | null>(null);
+  myDetailsRef.current = myDetails;
   const [payment, setPayment] = useState<Payment>('qr');
   const [screenshot, setScreenshot] = useState<File | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -230,7 +258,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!customer) return;
     const typed = contactRef.current.address.trim();
     setContact((c) => prefillContact(c, customer));
-    setCutlery(customer.cutlery);
+    if (!myDetailsRef.current) setCutlery(customer.cutlery); // приборы с устройства важнее профиля
     // Координаты профиля подходят, только если адрес не вводили руками (или это тот же адрес).
     if (!typed || typed === customer.address) setPlace((pl) => pl ?? prefillPlace(customer));
   }, [customer]);
@@ -240,8 +268,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCustomer(null);
     setIsVip(false);
     setDiscount(0);
-    setContact(EMPTY_CONTACT);
-    setPlace(null);
+    const f = freshForm(myDetailsRef.current, null); // данные с устройства остаются
+    setContact(f.contact);
+    setPlace(f.place);
+    setCutlery(f.cutlery);
     setScreen((s) => (s === 'orders' ? 'home' : s));
   }, []);
 
@@ -278,6 +308,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       draftIdRef.current = snap.draftId && DRAFT_ID_RE.test(snap.draftId) ? snap.draftId : null;
       // дней не осталось — только выбор дней, дальше по шагам
       setScreen(daysOk ? snap.screen : 'order');
+    }
+    const mine = loadMyDetails();
+    setMyDetails(mine);
+    myDetailsRef.current = mine;
+    // Данные прошлого заказа с этого устройства — в пустые поля (незавершённое оформление и ссылки ?d=/?r= важнее).
+    if (mine && !snap && !q.has('d') && !q.has('r')) {
+      const nick = telegramNick();
+      setContact((c) => deviceContact(c, mine, nick));
+      setPlace((pl) => pl ?? mine.place);
+      setCutlery(mine.cutlery);
     }
     setStateReady(true);
   }, []);
@@ -522,9 +562,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setOnceDays([]);
     setSubDays(null);
     setPortionsState(1);
-    setContact(withTgNick(customer ? prefillContact(EMPTY_CONTACT, customer) : EMPTY_CONTACT));
-    setPlace(customer ? prefillPlace(customer) : null);
-    setCutlery(customer ? customer.cutlery : false);
+    const f = freshForm(myDetailsRef.current, customer);
+    setContact(f.contact);
+    setPlace(f.place);
+    setCutlery(f.cutlery);
     setPayment('qr');
     setScreenshot(null);
     setSubmitError(null);
@@ -598,6 +639,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       draftIdRef.current = null;
       clearRequestId();
       clearOrderState();
+      // Запоминаем данные заказа на этом устройстве (180 дней) для следующего заказа. Телефон под маской продления не знаем — оставляем прежний.
+      const prev = myDetailsRef.current;
+      const phone = /^\d{9}$/.test(contact.phone) ? contact.phone : prev?.phone ?? '';
+      const address = contact.address.trim();
+      const mine: MyDetails = {
+        telegram: contact.telegram.trim(),
+        phone,
+        address,
+        hotel: contact.hotel.trim(),
+        comment: contact.comment.trim(),
+        place: place && place.text.trim() === address ? { ...place, text: address } : null,
+        cutlery,
+      };
+      saveMyDetails(mine);
+      setMyDetails(mine);
       setPlaced({ orderId: orderNumber, type: orderType, days, portions, total, payment });
       go('thanks');
       if (customer) void loadProfile(); // сервер сохранил телефон и адрес
@@ -655,6 +711,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (k === 'address') setPlace((pl) => (pl && pl.text !== v ? null : pl));
     },
     place,
+    hasMyDetails: !!myDetails,
+    clearMyDetails: () => {
+      const d = myDetailsRef.current;
+      clearMyDetailsStore();
+      setMyDetails(null);
+      myDetailsRef.current = null;
+      if (!d) return;
+      // Очищаем только то, что ещё совпадает с сохранённым (своё, введённое заново, не трогаем).
+      setContact((c) => ({
+        telegram: c.telegram === d.telegram ? telegramNick() : c.telegram, // в Mini App вернётся ник из Telegram
+        phone: c.phone === d.phone ? '' : c.phone,
+        address: c.address === d.address ? '' : c.address,
+        hotel: c.hotel === d.hotel ? '' : c.hotel,
+        comment: c.comment === d.comment ? '' : c.comment,
+      }));
+      setPlace((pl) => (pl && d.place && pl.placeId === d.place.placeId && pl.text === d.place.text ? null : pl));
+      if (d.cutlery) setCutlery(false);
+    },
     cutlery,
     setCutlery,
     captcha,
