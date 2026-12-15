@@ -20,7 +20,7 @@ const REQUIRED: (keyof Contact)[] = ['telegram', 'phone', 'address'];
 
 export function Checkout() {
   const { t, lang, pl } = useI18n();
-  const { settings, customer, cutlery, setCutlery, go, orderType, days, portions, sum, contact, setContactField, place, selectPlace, captcha, payment, setPayment, placeOrder, sending, submitError, renewal, phoneKept, setPhoneKept } = useApp();
+  const { settings, customer, cutlery, setCutlery, hasMyDetails, clearMyDetails, go, orderType, days, portions, sum, contact, setContactField, place, selectPlace, captcha, payment, setPayment, placeOrder, sending, submitError, renewal, phoneKept, setPhoneKept } = useApp();
   const [phoneForeign, setPhoneForeign] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<keyof Contact, boolean>>>({});
 
@@ -132,6 +132,11 @@ export function Checkout() {
           <input type="checkbox" name="cutlery" checked={cutlery} onChange={(e) => setCutlery(e.target.checked)} className="h-5 w-5 flex-none accent-accent" />
           <span className="text-[15px] font-bold">{t('checkout.cutlery')}</span>
         </label>
+        {hasMyDetails && (
+          <button type="button" onClick={clearMyDetails} className="-mt-1 self-start text-sm text-ink-muted underline hover:text-ink">
+            {t('checkout.clearMine')}
+          </button>
+        )}
 
         <div className="flex flex-col gap-2.5">
           <div className="text-[17px] font-extrabold">{t('checkout.payTitle')}</div>
