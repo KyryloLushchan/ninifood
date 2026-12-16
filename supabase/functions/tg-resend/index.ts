@@ -57,7 +57,7 @@ Deno.serve(async (req) => {
         result[o.order_number] = 'skip';
         continue;
       }
-      const { data: days } = await db.from('order_days').select('delivery_date').eq('order_id', o.id);
+      const { data: days } = await db.from('order_days').select('delivery_date, qty').eq('order_id', o.id);
       if (!days?.length) {
         result[o.order_number] = 'no days';
         continue;
@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
       const statusLine = o.status === 'confirmed' || o.status === 'delivered'
         ? `${statusLabel('confirmed', o.lang)} — ${o.status_changed_by && !String(o.status_changed_by).includes('@') ? '@' + o.status_changed_by : 'админка'}, ${nowDanang(o.status_changed_at ? new Date(o.status_changed_at) : undefined)}`
         : undefined;
-      let text = buildOrderText(o as OrderRow, days.map((d: any) => d.delivery_date), statusLine, hours);
+      let text = buildOrderText(o as OrderRow, days, statusLine, hours);
       const reply_markup = o.status === 'new' ? keyboardNew(o.order_number) : keyboardConfirmed(o.order_number);
 
       let shot: File | null = null;

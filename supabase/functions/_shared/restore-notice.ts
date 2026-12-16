@@ -10,12 +10,12 @@ import { esc, tg } from './telegram.ts';
 export async function notifyRestored(db: any, orderNumber: string, by: string): Promise<'sent' | 'failed'> {
   const { data: order } = await db.from('orders').select('*').eq('order_number', orderNumber).maybeSingle();
   if (!order) return 'failed';
-  const { data: days } = await db.from('order_days').select('delivery_date').eq('order_id', order.id);
+  const { data: days } = await db.from('order_days').select('delivery_date, qty').eq('order_id', order.id);
   const line = `${dict(order.lang).restored} — @${esc(by)}, ${nowDanang()}`;
   const chat = Deno.env.get('ORDERS_CHAT_ID')!;
   let ok = true;
   if (order.tg_message_id) {
-    const text = buildOrderText(order as OrderRow, (days ?? []).map((d: { delivery_date: string }) => d.delivery_date), line, await getDeliveryHours(db));
+    const text = buildOrderText(order as OrderRow, days ?? [], line, await getDeliveryHours(db));
     const reply_markup = keyboardConfirmed(orderNumber);
     const r = order.receipt_file_id
       ? await tg('editMessageCaption', { chat_id: chat, message_id: order.tg_message_id, caption: text, parse_mode: 'HTML', reply_markup })

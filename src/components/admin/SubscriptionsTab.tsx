@@ -7,6 +7,7 @@ import { adminDb, PAYMENT_LABEL, STATUS_LABEL, type AdminOrder } from '@/lib/adm
 import { isEnding, matchesFilter, matchesQuery, subInfo, subSummary, type DotKind, type SubFilter } from '@/lib/admin/subscriptions';
 import { formatPhone, phoneHref } from '@/lib/phone';
 import { tgHref, tgLabel } from '@/lib/admin/telegram-link';
+import { perDayLabel } from '@/lib/admin/sub-label';
 import { Err, Note, inputCls } from './ui';
 import { OrderCard } from './OrderCard';
 
@@ -156,7 +157,7 @@ export function SubscriptionsTab({ adminEmail }: { adminEmail: string }) {
                   <div className="text-right">
                     <div className="text-xs font-extrabold text-accent">{STATUS_LABEL[o.status]}</div>
                     <div className="text-xs text-ink-muted">
-                      {o.qty} порц./день · {PAYMENT_LABEL[o.payment_method]}
+                      {perDayLabel(o.order_days, o.qty)} · {PAYMENT_LABEL[o.payment_method]}
                     </div>
                   </div>
                 </div>

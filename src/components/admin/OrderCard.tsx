@@ -7,7 +7,7 @@ import { labelShort } from '@/lib/dates';
 import { fmtMoney } from '@/lib/format';
 import { ruError } from '@/lib/admin/errors';
 import { adminDb, PAYMENT_LABEL, STATUS_LABEL, type AdminOrder, type OrderStatus } from '@/lib/admin/client';
-import { subLabel } from '@/lib/admin/sub-label';
+import { qtyLabel, subLabel } from '@/lib/admin/sub-label';
 import { formatPhone, phoneHref } from '@/lib/phone';
 import { tgHref, tgLabel } from '@/lib/admin/telegram-link';
 import { Btn, Card, Err, inputCls } from './ui';
@@ -143,7 +143,7 @@ export function OrderCard({
                 {o.order_number} <span className="text-sm font-bold text-ink-muted">· {fmtCreated(o.created_at)}</span>
               </div>
               <div className="text-sm text-ink-2">
-                {o.type === 'single' ? `Разовый · ${days.length} дн.` : subLabel(days.length)} × {o.qty} · {PAYMENT_LABEL[o.payment_method]}
+                {o.type === 'single' ? `Разовый · ${days.length} дн.` : subLabel(days.length)} {qtyLabel(days, o.qty)} · {PAYMENT_LABEL[o.payment_method]}
               </div>
             </div>
             <div className="text-right">
