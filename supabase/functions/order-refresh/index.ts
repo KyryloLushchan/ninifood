@@ -50,12 +50,12 @@ Deno.serve(async (req) => {
     if (!o) return json({ ok: false, code: 'not_found' }, 404);
     if (!o.tg_message_id) return json({ ok: false, code: 'no_message' }, 409);
 
-    const { data: days } = await db.from('order_days').select('delivery_date').eq('order_id', o.id);
+    const { data: days } = await db.from('order_days').select('delivery_date, qty').eq('order_id', o.id);
     const { data: last } = await db.from('order_edits').select('kind, created_at').eq('order_id', o.id).eq('kind', 'restore').order('created_at', { ascending: false }).limit(1);
     // «Восстановлен» — если восстановление не раньше последней смены статуса (restore-order пишет обе метки почти одновременно)
     const restored = !!last?.length && !!o.status_changed_at && new Date(last[0].created_at).getTime() >= new Date(o.status_changed_at).getTime() - 60_000;
     const view = statusView(o, restored);
-    const text = buildOrderText(o as OrderRow, (days ?? []).map((d: { delivery_date: string }) => d.delivery_date), view.line, await getDeliveryHours(db));
+    const text = buildOrderText(o as OrderRow, days ?? [], view.line, await getDeliveryHours(db));
 
     const chat_id = Deno.env.get('ORDERS_CHAT_ID')!;
     const base = { chat_id, message_id: o.tg_message_id, parse_mode: 'HTML', reply_markup: view.keyboard };

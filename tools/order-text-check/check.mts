@@ -44,4 +44,17 @@ for (const l of ['ru', 'ua', 'en']) {
   ok(p.includes('NF-1099') && a.includes('New street'), `${l}: уведомления об изменении порций и адреса`);
 }
 ok(!/порций|Изменён|доплата|возврат/.test(dict('en').portionsChanged('N', 1, 2, diffLine(1, '1', 'en')) + dict('vi').addressChanged('N', 'a', 'b')), 'EN/VI уведомления без русских слов');
+
+// Порции разные по дням (NF-1200): по дням и сумма; одинаковые — как раньше.
+{
+  const pd = [{ delivery_date: '2026-12-17', qty: 1 }, { delivery_date: '2026-12-18', qty: 1 }, { delivery_date: '2026-12-19', qty: 2 }, { delivery_date: '2026-12-21', qty: 1 }];
+  const ua = strip(buildOrderText({ ...base, lang: 'ua', qty: 2 }, pd)).split('\n').find((l) => l.startsWith('🍽')) ?? '';
+  ok(ua === '🍽 Порцій: Чт 1 · Пт 1 · Сб 2 · Пн 1, разом 5', `ua по дням: ${ua}`);
+  const ru = strip(buildOrderText({ ...base, lang: 'ru', qty: 2 }, pd)).split('\n').find((l) => l.startsWith('🍽')) ?? '';
+  ok(ru === '🍽 Порций: Чт 1 · Пт 1 · Сб 2 · Пн 1, всего 5', `ru по дням: ${ru}`);
+  const en = strip(buildOrderText({ ...base, lang: 'en', qty: 2 }, pd)).split('\n').find((l) => l.startsWith('🍽')) ?? '';
+  ok(en === '🍽 Portions: Thu 1 · Fri 1 · Sat 2 · Mon 1, 5 total', `en по дням: ${en}`);
+  const same = strip(buildOrderText({ ...base, lang: 'ua', qty: 2 }, pd.map((x) => ({ ...x, qty: 2 })))).split('\n').find((l) => l.startsWith('🍽')) ?? '';
+  ok(same === '🍽 Порцій: 2 на день (разом 8)', `одинаковые: ${same}`);
+}
 console.log(fails ? `\n❌ ПРОВАЛОВ: ${fails}` : '\n✅ все проверки текстов заказа пройдены');

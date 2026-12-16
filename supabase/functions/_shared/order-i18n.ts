@@ -17,6 +17,8 @@ interface Dict {
   /** Слово перед временем доставки в строке дней: «— доставка 13:00–16:00». */
   deliveryWord: string;
   portions: (qty: number, total: number) => string;
+  /** Порции разные по дням: list — «Чт 1 · Пт 1 · Сб 2», t — сумма. */
+  portionsByDay: (list: string, total: number) => string;
   cutlery: string;
   lunches: string;
   discount: (p: number | undefined) => string;
@@ -67,6 +69,7 @@ const D: Record<OrderLang, Dict> = {
     days: 'Дни',
     deliveryWord: 'доставка',
     portions: (q, t) => `Порций: <b>${q} в день</b> (всего ${t})`,
+    portionsByDay: (l, t) => `Порций: ${l}, всего <b>${t}</b>`,
     cutlery: 'Приборы: да',
     lunches: 'Обеды',
     discount: (p) => `Скидка ${p}%`,
@@ -110,6 +113,7 @@ const D: Record<OrderLang, Dict> = {
     days: 'Дні',
     deliveryWord: 'доставка',
     portions: (q, t) => `Порцій: <b>${q} на день</b> (разом ${t})`,
+    portionsByDay: (l, t) => `Порцій: ${l}, разом <b>${t}</b>`,
     cutlery: 'Прибори: так',
     lunches: 'Обіди',
     discount: (p) => `Знижка ${p}%`,
@@ -153,6 +157,7 @@ const D: Record<OrderLang, Dict> = {
     days: 'Days',
     deliveryWord: 'delivery',
     portions: (q, t) => `Portions: <b>${q} per day</b> (${t} total)`,
+    portionsByDay: (l, t) => `Portions: ${l}, <b>${t}</b> total`,
     cutlery: 'Cutlery: yes',
     lunches: 'Lunches',
     discount: (p) => `Discount ${p}%`,

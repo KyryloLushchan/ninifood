@@ -63,16 +63,29 @@ export async function getDeliveryHours(db: any): Promise<string | null> {
   return re.test(v.delivery_from ?? '') && re.test(v.delivery_to ?? '') ? `${v.delivery_from}–${v.delivery_to}` : null;
 }
 
-/** Сообщение о заказе в группе Orders — целиком на языке заказа (`o.lang`: ru/ua/en/vi; нет языка — ru). statusLine — уже готовая строка статуса (✅/❌ — кто, когда). */
-export function buildOrderText(o: OrderRow, days: string[], statusLine?: string, hours?: string | null): string {
+/** День заказа: дата («YYYY-MM-DD») или дата с порциями этого дня (order_days). */
+export type OrderDay = string | { delivery_date: string; qty: number };
+
+/** Строка порций: одинаково по дням — «N в день (всего M)», разные — по дням «Чт 1 · Пт 1 · Сб 2, всего 4». Без qty по дням — orders.qty на каждый день. */
+export function portionsText(o: Pick<OrderRow, 'qty' | 'lang'>, days: OrderDay[]): string {
   const d = dict(o.lang);
-  const sorted = [...days].sort();
+  const list = days.map((x) => (typeof x === 'string' ? { date: x, qty: o.qty } : { date: x.delivery_date, qty: Number(x.qty) || 0 })).sort((a, b) => a.date.localeCompare(b.date));
+  const total = list.reduce((n, x) => n + x.qty, 0);
+  const qs = new Set(list.map((x) => x.qty));
+  if (qs.size <= 1) return d.portions(list[0]?.qty ?? o.qty, total);
+  return d.portionsByDay(list.map((x) => `${d.wd[new Date(x.date + 'T00:00:00Z').getUTCDay()]} ${x.qty}`).join(' · '), total);
+}
+
+/** Сообщение о заказе в группе Orders — целиком на языке заказа (`o.lang`: ru/ua/en/vi; нет языка — ru). statusLine — уже готовая строка статуса (✅/❌ — кто, когда). */
+export function buildOrderText(o: OrderRow, days: OrderDay[], statusLine?: string, hours?: string | null): string {
+  const d = dict(o.lang);
+  const sorted = days.map((x) => (typeof x === 'string' ? x : x.delivery_date)).sort();
   const lines = [
     `🆕 <b>${d.title} ${o.order_number}</b>${o.is_vip ? ' ⭐ VIP' : ''}`,
     '',
     `${d.type}: ${o.type === 'single' ? d.once : sorted.length <= 5 ? d.sub(sorted.length) : d.subExtra(sorted.length)}`,
     `📅 ${d.days}: ${sorted.map((x) => dayLabel(x, o.lang)).join(' · ')}${hours ? ` — ${d.deliveryWord} ${hours}` : ''}`,
-    `🍽 ${d.portions(o.qty, o.qty * sorted.length)}`,
+    `🍽 ${portionsText(o, days)}`,
     ...(o.cutlery ? [`🍴 ${d.cutlery}`] : []),
     `🍱 ${d.lunches}: ${money(o.total - o.delivery_total + (o.discount_amount ?? 0))}`,
     ...(o.discount_amount ? [`🏷 ${d.discount(o.discount_percent)}: −${money(o.discount_amount)}`] : []),

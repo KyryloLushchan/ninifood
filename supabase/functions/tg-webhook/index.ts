@@ -227,8 +227,8 @@ Deno.serve(async (req) => {
     return ok();
   }
 
-  const { data: days } = await db.from('order_days').select('delivery_date').eq('order_id', order.id);
-  const text = buildOrderText(order as OrderRow, (days ?? []).map((d) => d.delivery_date), `${label} — @${by}, ${nowDanang()}`, await getDeliveryHours(db));
+  const { data: days } = await db.from('order_days').select('delivery_date, qty').eq('order_id', order.id);
+  const text = buildOrderText(order as OrderRow, days ?? [], `${label} — @${by}, ${nowDanang()}`, await getDeliveryHours(db));
   const reply_markup = next === 'confirmed' ? keyboardConfirmed(number) : keyboardNone;
   const isPhoto = Array.isArray(msg.photo) && msg.photo.length > 0;
   const r = isPhoto
