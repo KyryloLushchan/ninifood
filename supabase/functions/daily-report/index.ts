@@ -10,6 +10,9 @@ import { isSunday, todayISO, todayOrderable } from '../_shared/dates.ts';
 import { safeEqual } from '../_shared/security.ts';
 import { chatHint, esc, tg } from '../_shared/telegram.ts';
 import { errMsg } from '../_shared/redact.ts';
+import { buildIngredientsMessage, cabbageReminder, loadKitchenRecipes } from '../_shared/kitchen-ingredients.ts';
+import { loadClosedDays } from '../_shared/closed-days.ts';
+import { loadLastDay } from '../_shared/last-day.ts';
 
 /** Запас порций сверх заказов по умолчанию (повар готовит заказанное + это количество); настройка `extra_portions` (Настройки → Курьеры) важнее. */
 const DEFAULT_EXTRA_PORTIONS = 2;
@@ -129,18 +132,49 @@ Deno.serve(async (req) => {
       unchanged = !!pre && pre.text === base;
     }
     const kitchenText = buildKitchenMessage(date, portions, EXTRA_PORTIONS, cutlery, trips, unplaced, notes, taxiQty, special, { kind: stageKind, unchanged });
-    if (dry) return { ok: true as const, dry: kitchenText, stage: stageKind, unchanged };
+    // Продукты повару (техкарты kitchen_recipes): только этап 00:00 (prelim), отдельным сообщением после порций; закрытый день — нет. Ошибка — без сообщения.
+    const ingredientsText = async (): Promise<string | null> => {
+      if (stageKind !== 'prelim') return null;
+      try {
+        const [closed, lastDay, kr] = await Promise.all([loadClosedDays(db), loadLastDay(db), loadKitchenRecipes(db)]);
+        if (!kr || closed.has(date)) return null;
+        return buildIngredientsMessage(date, portions, EXTRA_PORTIONS, kr.recipes, kr.products, cabbageReminder(date, closed, lastDay));
+      } catch (e) {
+        console.error('daily-report ingredients failed:', errMsg(e));
+        return null;
+      }
+    };
+    if (dry) return { ok: true as const, dry: kitchenText, ingredients: await ingredientsText(), stage: stageKind, unchanged };
     const res = await tgSend('sendMessage', { chat_id: kitchenChat, text: kitchenText, parse_mode: 'HTML', disable_web_page_preview: true });
     if (!res.ok) {
       console.error(`daily-report kitchen telegram failed for ${date}:`, res.description);
       await warnOrders(`Не удалось отправить порции в NiniFood Ops (${esc(String(res.description ?? 'ошибка Telegram'))}).${chatHint(res.description, 'KITCHEN_CHAT_ID')}`);
       return { ok: false as const, code: 'telegram_failed' };
     }
+    let ingredients: 'sent' | 'failed' | 'skipped' = 'skipped';
+    if (stageKind === 'prelim' && viaCron) {
+      const it = await ingredientsText();
+      if (it) {
+        let desc = '';
+        try {
+          const r2 = await tgSend('sendMessage', { chat_id: kitchenChat, text: it, parse_mode: 'HTML', disable_web_page_preview: true });
+          ingredients = r2.ok ? 'sent' : 'failed';
+          desc = String(r2.description ?? 'ошибка Telegram');
+        } catch (e) {
+          ingredients = 'failed';
+          desc = errMsg(e);
+        }
+        if (ingredients === 'failed') {
+          console.error(`daily-report ingredients telegram failed for ${date}:`, desc);
+          await warnOrders(`Не удалось отправить продукты повару в NiniFood Ops (${esc(desc)}).`);
+        }
+      }
+    }
     if (stageKind === 'prelim' && viaCron) {
       const { error: snapErr } = await db.from('kitchen_prelim').upsert({ date, text: base, created_at: new Date().toISOString() });
       if (snapErr) console.error('daily-report kitchen_prelim save failed:', snapErr.message); // без снимка итог просто не получит «Без изменений»
     }
-    return { ok: true as const, portions, extra: EXTRA_PORTIONS, total: portions + EXTRA_PORTIONS, cutlery, stage: stageKind, unchanged };
+    return { ok: true as const, portions, extra: EXTRA_PORTIONS, total: portions + EXTRA_PORTIONS, cutlery, stage: stageKind, unchanged, ingredients };
   };
 
   const sendCourier = async (rows: any[]) => {
