@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { addDays } from '@/lib/dates';
 import { ruError } from '@/lib/admin/errors';
 import { adminDb } from '@/lib/admin/client';
-import { fmtRub, payLine, type CourierDayPay } from '@/lib/admin/courier-pay';
+import { fmtRub, fuelCounted, payLine, type CourierDayPay } from '@/lib/admin/courier-pay';
 import { loadPayrollRange, type PayrollData } from '@/lib/admin/payroll-load';
 import { useReadOnly } from './role';
 import { Btn, Card, Err, inputCls } from './ui';
@@ -90,7 +90,7 @@ export function CourierPayBlock({ date, refreshKey }: { date: string; refreshKey
           <div className="text-sm font-extrabold">💰 ЗП курьера{multi ? ` · курьер ${d.courier}` : ''}</div>
           <div className="text-[15px] font-bold">{payLine(d, data.pay)}</div>
           <div className="text-xs text-ink-muted">
-            {d.paid ? '🔒 неделя закрыта недельным отчётом — правки недоступны' : d.manual ? `✏️ правка вручную (расчёт: ${d.autoAddresses} адр., ${d.autoKm} км)` : d.snapshot ? 'расчёт зафиксирован' : 'расчёт по маршруту'}
+            {d.paid ? '🔒 неделя закрыта недельным отчётом — правки недоступны' : d.manual ? `✏️ правка вручную (расчёт: ${d.autoAddresses} адр.${fuelCounted(d.date, data.pay) ? `, ${d.autoKm} км` : ''})` : d.snapshot ? 'расчёт зафиксирован' : 'расчёт по маршруту'}
             {d.snapshot && !d.paid && d.snapAt && ` · 🔒 ${new Intl.DateTimeFormat('ru', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(d.snapAt))} (при смене настроек не пересчитывается)`}
           </div>
           {(d.date >= data.pay.lunchFrom && data.pay.lunch > 0 || d.lunch > 0) && !d.paid && (
@@ -104,7 +104,7 @@ export function CourierPayBlock({ date, refreshKey }: { date: string; refreshKey
               <div className="mt-1 flex flex-col gap-2">
                 <div className="grid grid-cols-2 gap-2">
                   <input className={inputCls} inputMode="numeric" placeholder="Адресов" value={edit.addresses} onChange={(e) => setEdit({ ...edit, addresses: e.target.value.replace(/\D/g, '') })} />
-                  <input className={inputCls} inputMode="decimal" placeholder="Км (спидометр)" value={edit.km} onChange={(e) => setEdit({ ...edit, km: e.target.value.replace(/[^\d.,]/g, '') })} />
+                  {fuelCounted(d.date, data.pay) && <input className={inputCls} inputMode="decimal" placeholder="Км (спидометр)" value={edit.km} onChange={(e) => setEdit({ ...edit, km: e.target.value.replace(/[^\d.,]/g, '') })} />}
                 </div>
                 <div className="flex gap-2">
                   <Btn className="!min-h-9 flex-1 !text-sm" disabled={busy} onClick={() => save(d)}>Сохранить</Btn>
@@ -114,7 +114,7 @@ export function CourierPayBlock({ date, refreshKey }: { date: string; refreshKey
               </div>
             ) : (
               <Btn kind="ghost" className="mt-1 !min-h-9 self-start !px-3 !text-sm" onClick={() => setEdit({ courier: d.courier, addresses: String(d.addresses), km: String(d.km) })}>
-                Поправить адреса / км
+                {fuelCounted(d.date, data.pay) ? 'Поправить адреса / км' : 'Поправить адреса'}
               </Btn>
             ))}
         </Card>
