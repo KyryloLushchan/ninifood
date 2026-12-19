@@ -40,8 +40,8 @@ const TRIPS = [
 
 const PAY = [
   { key: 'courier_pay_per_address', label: 'Оплата за адрес, ₫', kind: 'int', min: 0, max: 1000000 },
-  { key: 'courier_fuel_l100', label: 'Расход бензина, л/100 км', kind: 'num', min: 0, max: 50 },
-  { key: 'courier_fuel_price', label: 'Цена бензина, ₫/л (меняется вручную)', kind: 'int', min: 0, max: 200000 },
+  { key: 'courier_fuel_l100', label: 'Расход бензина, л/100 км (не используется с 14.12.2026)', kind: 'num', min: 0, max: 50 },
+  { key: 'courier_fuel_price', label: 'Цена бензина, ₫/л (не используется с 14.12.2026)', kind: 'int', min: 0, max: 200000 },
   { key: 'courier_lunch', label: 'Обед курьера, ₫/день (вычитается из ЗП за каждый рабочий день; 0 — не вычитать)', kind: 'int', min: 0, max: 1000000 },
 ] as const;
 const PAY_DEFAULTS: Record<string, string> = { courier_lunch: '50000', courier_lunch_from: '2026-11-05', extra_portions: '2', courier_pay_from: '2026-11-02', courier_pay_per_address: '20000', courier_fuel_l100: '2.2', courier_fuel_price: '26000' };
@@ -372,7 +372,7 @@ export function SettingsTab() {
           <Label>Вычитать обед с даты</Label>
           <input className={inputCls} type="date" value={values.courier_lunch_from ?? PAY_DEFAULTS.courier_lunch_from} onChange={(e) => setValues({ ...values, courier_lunch_from: e.target.value })} />
         </div>
-        <div className="text-xs text-ink-muted">Дни раньше этой даты не входят ни в расчёт, ни в еженедельный отчёт. ЗП = адреса × оплата за адрес + бензин (км × расход / 100 × цена, округлено до 500 ₫). Адрес = клиент в точке доставки.</div>
+        <div className="text-xs text-ink-muted">Дни раньше этой даты не входят ни в расчёт, ни в еженедельный отчёт. ЗП = адреса × оплата за адрес (с 14.12.2026 бензин не считается; до 13.12 — плюс бензин: км × расход / 100 × цена, округлено до 500 ₫). «Такси» не входит. Адрес = клиент в точке доставки.</div>
         <Btn onClick={savePay} disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить ЗП курьера'}</Btn>
       </Card>
       <Card className="flex flex-col gap-3">

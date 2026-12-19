@@ -227,5 +227,22 @@ console.log('\n── снимок расчёта дня (23:30) ──');
   const gone = (await loadPayroll(client, [SD]))!.days;
   ok(gone.length === 1 && gone[0].snapshot && gone[0].addresses === dayBefore.autoAddresses, 'зафиксированный день остаётся в расчёте, даже если заказы потом отменили');
 }
+console.log('\n── без бензина с 14.12.2026 ──');
+{
+  const { computeDayPay, DEFAULT_PAY, payLine, buildPayrollReport } = await import(`${ROOT}/supabase/functions/_shared/courier-pay.ts`);
+  const { DEFAULT_TRIP_SETTINGS } = await import(`${ROOT}/supabase/functions/_shared/trips.ts`);
+  const pay = { ...DEFAULT_PAY, lunch: 0 };
+  const snapRow = (date: string) => ({ date, courier: 1, addresses_manual: null, km_manual: null, paid_at: null, paid_addresses: null, paid_km: null, paid_amount: null, snap_at: '2026-12-01T16:30:00Z', snap_source: 'cron', snap_addresses: 10, snap_km: 30.8, snap_per_address: 20000, snap_fuel_l100: 2.2, snap_fuel_price: 26000, snap_lunch: 0 });
+  const acc = { lat: () => 0, lng: () => 0, address: () => '', qty: () => 1, taxi: () => false, nick: () => '' };
+  const day = (date: string) => computeDayPay(date, [], acc as any, () => '', { lat: 16, lng: 108 }, 1, DEFAULT_TRIP_SETTINGS, null, pay, [snapRow(date)])[0];
+  const old = day('2026-12-12'), cur = day('2026-12-14');
+  ok(old.fuel === 17500 && old.total === 217500, `до 13.12 бензин считается: 10 × 20 000 + 17 500 = ${old.total}`);
+  ok(cur.fuel === 0 && cur.total === 200000, `с 14.12 только адреса: 10 × 20 000 = ${cur.total} (снимок с бензином пересчитан без него)`);
+  ok(payLine(cur, pay) === '10 адресов × 20 000 ₫ = 200 000 ₫' && payLine(old, pay).includes('+ бензин 30,8 км'), `строка ЗП: «${payLine(cur, pay)}», до 13.12 — с бензином`);
+  const paidOld = computeDayPay('2026-12-12', [], acc as any, () => '', { lat: 16, lng: 108 }, 1, DEFAULT_TRIP_SETTINGS, null, pay, [{ ...snapRow('2026-12-12'), paid_at: '2026-12-13T02:00:00Z', paid_addresses: 10, paid_km: 30.8, paid_amount: 217500 }])[0];
+  ok(paidOld.total === 217500 && paidOld.paid, 'закрытая прошлая неделя не меняется (217 500)');
+  const rep = buildPayrollReport('2026-12-14', '2026-12-19', [cur], pay).text.replace(/<[^>]+>/g, '');
+  ok(rep.includes('Пн 14.12 — 10 адр. · 200 000 ₫') && !/км|бензин/.test(rep), `недельный отчёт без км и бензина: «${rep.split('\n')[2]}»`);
+}
 console.log(fails ? `\n❌ ПРОВАЛОВ: ${fails}` : '\n✅ все проверки ЗП курьера пройдены');
 fs.rmSync(tmp, { recursive: true, force: true });
