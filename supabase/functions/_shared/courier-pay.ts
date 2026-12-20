@@ -15,8 +15,10 @@ export interface PaySettings {
   /** Обед курьера, ₫ за каждый рабочий день (был хотя бы один адрес): вычитается из ЗП дня, с даты lunchFrom. */
   lunch: number;
   lunchFrom: string;
+  /** Бензин считается только за дни до этой даты включительно (ISO). С 14.12.2026 ЗП = только адреса × оплата за адрес; настройки бензина в базе остались, но не используются. */
+  fuelUntil: string;
 }
-export const DEFAULT_PAY: PaySettings = { perAddress: 20_000, fuelPer100: 2.2, fuelPrice: 26_000, from: '2026-11-02', lunch: 50_000, lunchFrom: '2026-11-05' };
+export const DEFAULT_PAY: PaySettings = { perAddress: 20_000, fuelPer100: 2.2, fuelPrice: 26_000, from: '2026-11-02', lunch: 50_000, lunchFrom: '2026-11-05', fuelUntil: '2026-12-13' };
 
 const num = (v: string | undefined, d: number, min: number, max: number) => {
   if (v === undefined || v.trim() === '') return d; // нет значения — по умолчанию (а не 0)
@@ -33,6 +35,7 @@ export function parsePaySettings(s: Record<string, string | undefined>): PaySett
     from: /^\d{4}-\d{2}-\d{2}$/.test((s.courier_pay_from ?? '').trim()) ? s.courier_pay_from!.trim() : DEFAULT_PAY.from,
     lunch: Math.round(num(s.courier_lunch, DEFAULT_PAY.lunch, 0, 1_000_000)),
     lunchFrom: /^\d{4}-\d{2}-\d{2}$/.test((s.courier_lunch_from ?? '').trim()) ? s.courier_lunch_from!.trim() : DEFAULT_PAY.lunchFrom,
+    fuelUntil: DEFAULT_PAY.fuelUntil, // не настройка: правило «без бензина с 14.12.2026»
   };
 }
 
@@ -42,6 +45,8 @@ export const round500 = (n: number) => Math.round(n / 500) * 500;
 export const roundKm = (km: number) => Math.round(km * 10) / 10;
 /** Бензин = км × л/100 км / 100 × цена, округлён до 500 ₫. */
 export const fuelCost = (km: number, s: PaySettings) => round500(((roundKm(km) * s.fuelPer100) / 100) * s.fuelPrice);
+/** Считается ли бензин за этот день (до 13.12.2026 включительно — да, дальше — нет). */
+export const fuelCounted = (date: string, s: PaySettings) => date <= s.fuelUntil;
 
 /** Ручная правка (до закрытия недели) и фиксация дня недельным отчётом — строка courier_pay_days. */
 export interface PayRow {
@@ -146,7 +151,7 @@ export function computeDayPay<T>(
     const paid = !!row?.paid_at;
     const addresses = paid ? (row!.paid_addresses ?? autoAddresses) : (row?.addresses_manual ?? autoAddresses);
     const km = paid ? Number(row!.paid_km ?? autoKm) : Number(row?.km_manual ?? autoKm);
-    const fuel = fuelCost(km, p);
+    const fuel = fuelCounted(date, p) ? fuelCost(km, p) : 0;
     const base = addresses * p.perAddress + fuel;
     const lunchSkip = !!row?.lunch_skip;
     // обед вычитается за каждый день, когда курьер работал (есть доставки), с lunchFrom; у выплаченного дня вычет восстанавливается из выплаченной суммы
@@ -160,9 +165,10 @@ export function computeDayPay<T>(
 export const fmtRub = (n: number) => `${Math.round(n).toLocaleString('ru-RU').replace(/ /g, ' ')} ₫`;
 const kmTxt = (km: number) => `${(Math.round(km * 10) / 10).toString().replace('.', ',')} км`;
 
-/** «12 адресов × 20 000 + бензин 27 км = 255 500 ₫» */
-export function payLine(p: { addresses: number; km: number; total: number; lunch?: number }, s: PaySettings): string {
-  return `${p.addresses} ${plural(p.addresses)} × ${fmtRub(s.perAddress)} + бензин ${kmTxt(p.km)}${p.lunch ? ` − обед ${fmtRub(p.lunch)}` : ''} = ${fmtRub(p.total)}`;
+/** «12 адресов × 20 000 + бензин 27 км = 255 500 ₫»; с 14.12.2026 (без бензина) — «12 адресов × 20 000 = 240 000 ₫». */
+export function payLine(p: { date?: string; addresses: number; km: number; total: number; lunch?: number }, s: PaySettings): string {
+  const fuel = p.date === undefined || fuelCounted(p.date, s) ? ` + бензин ${kmTxt(p.km)}` : '';
+  return `${p.addresses} ${plural(p.addresses)} × ${fmtRub(s.perAddress)}${fuel}${p.lunch ? ` − обед ${fmtRub(p.lunch)}` : ''} = ${fmtRub(p.total)}`;
 }
 const plural = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? 'адрес' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'адреса' : 'адресов');
 
@@ -180,7 +186,7 @@ export function buildPayrollReport(weekStart: string, weekEnd: string, days: Cou
     lines.push('', couriers.length > 1 ? `<b>Курьер ${c}</b>` : '');
     let sum = 0;
     for (const d of mine) {
-      lines.push(`${wdOf(d.date)} ${dm(d.date)} — ${d.addresses} адр. · ${kmTxt(d.km)} · ${fmtRub(d.total)}${d.manual ? ' ✏️' : ''}${d.lunchSkip && d.date >= s.lunchFrom ? ' (без вычета обеда)' : ''}`);
+      lines.push(`${wdOf(d.date)} ${dm(d.date)} — ${d.addresses} адр.${fuelCounted(d.date, s) ? ` · ${kmTxt(d.km)}` : ''} · ${fmtRub(d.total)}${d.manual ? ' ✏️' : ''}${d.lunchSkip && d.date >= s.lunchFrom ? ' (без вычета обеда)' : ''}`);
       sum += d.total;
     }
     if (couriers.length > 1) lines.push(`Итого курьер ${c}: ${fmtRub(sum)}`);

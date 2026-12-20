@@ -112,11 +112,16 @@ export interface DayPlan<T> {
 export interface TripAccess<T> extends Access<T> {
   nick?: (t: T) => string | null | undefined;
 }
-/** Ручное распределение дня: ключ точки (`stopKey`) → курьер и номер рейса. */
+/**
+ * Ручное распределение дня: ключ точки (`stopKey`) → курьер и номер рейса.
+ * Необязательно: `s` — место точки в рейсе (по возрастанию; точки без `s` программа вставляет туда, где короче);
+ * `h` — «без ящика, по дороге домой»: точка едет в конце последнего рейса курьера (порядок по `s`), рейс заканчивается у дома курьера.
+ */
 export interface RouteOverride {
   couriers: 1 | 2;
-  assign: Record<string, { c: number; t: number }>;
+  assign: Record<string, { c: number; t: number; s?: number; h?: boolean }>;
 }
+type Asg = RouteOverride['assign'][string];
 
 const R = 6371;
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -410,12 +415,91 @@ function planCourier<T>(c: Ctx<T>, subset: number[]): CourierTrips<T> | null {
   return buildTrips(c, best!.sectors, best!.perm, cands.length);
 }
 
-/** Ручное распределение: tripOf(i) → номер рейса; рейсы идут по возрастанию номера, порядок точек и время пересчитываются, переполнение разрешено. */
-function planManual<T>(c: Ctx<T>, subset: number[], tripOf: (i: number) => number): CourierTrips<T> | null {
+/**
+ * Ручное распределение: номер рейса из asg; рейсы идут по возрастанию номера, переполнение разрешено.
+ * Без `s`/`h` порядок точек и время считает программа (как раньше). С `s` — заданный порядок (точки без `s` вставляются
+ * туда, где короче). С `h` (и известным домом курьера) — эти точки в конце последнего рейса, финиш у дома курьера.
+ */
+function planManual<T>(c: Ctx<T>, subset: number[], asg: Asg[], home: LatLng | null): CourierTrips<T> | null {
   if (!subset.length) return null;
-  const nums = [...new Set(subset.map(tripOf))].sort((a, b) => a - b);
-  const sectors = nums.map((n) => subset.filter((i) => tripOf(i) === n));
-  return buildTrips(c, sectors, sectors.map((_, i) => i), 1);
+  const tail = home ? subset.filter((i) => asg[i].h === true) : [];
+  const body = subset.filter((i) => !tail.includes(i));
+  const fixed = tail.length > 0 || body.some((i) => typeof asg[i].s === 'number');
+  const nums = [...new Set(body.map((i) => asg[i].t))].sort((a, b) => a - b);
+  const sectors = nums.map((n) => body.filter((i) => asg[i].t === n));
+  if (!fixed) return buildTrips(c, sectors, sectors.map((_, i) => i), 1);
+  if (!sectors.length) sectors.push([]);
+  const trips: Trip<T>[] = [];
+  let t = c.st.departMin;
+  sectors.forEach((sec, k) => {
+    const last = k === sectors.length - 1 && tail.length > 0;
+    const end = last ? home! : c.kitchen;
+    const order = fixedOrder(c, sec, asg, end);
+    const full = last ? [...order, ...fixedOrder(c, tail, asg, home!, order.length ? c.stops[order[order.length - 1]] : c.kitchen)] : order;
+    const trip = timedTrip(c, full, t, end);
+    trip.overCapacity = sec.reduce((a, i) => a + c.stops[i].portions, 0) > c.st.capacity;
+    if (last) {
+      trip.closed = false;
+      trip.endHome = true;
+    }
+    trips.push(trip);
+    t = trip.endMin + c.st.gapMin;
+  });
+  return summarize(c, trips, 1);
+}
+
+/** Порядок точек: с `s` — по возрастанию `s`, остальные — дешёвой вставкой после первой точки с `s`; ни у кого нет `s` — дешёвая вставка (кухня → кухня — кратчайший обход). */
+function fixedOrder<T>(c: Ctx<T>, idx: number[], asg: Asg[], end: LatLng, start: LatLng = c.kitchen): number[] {
+  if (!idx.length) return [];
+  const withS = idx.filter((i) => typeof asg[i].s === 'number').sort((a, b) => (asg[a].s as number) - (asg[b].s as number));
+  const rest = idx.filter((i) => typeof asg[i].s !== 'number');
+  const P = (i: number) => c.stops[i];
+  if (!withS.length && end === c.kitchen && start === c.kitchen) return bestTour(c, idx).order;
+  const order = [...withS];
+  for (const i of rest) {
+    let bp = order.length;
+    let bc = Infinity;
+    for (let p = withS.length ? 1 : 0; p <= order.length; p++) {
+      const a = p === 0 ? start : P(order[p - 1]);
+      const b = p === order.length ? end : P(order[p]);
+      const d = c.km(a, P(i)) + c.km(P(i), b) - c.km(a, b);
+      if (d < bc - 1e-12) {
+        bc = d;
+        bp = p;
+      }
+    }
+    order.splice(bp, 0, i);
+  }
+  return order;
+}
+
+/** Рейс по готовому порядку: выезд с кухни в startMin, на точке stopMin, конец — end (кухня или дом курьера; отрезок до end входит в км). */
+function timedTrip<T>(c: Ctx<T>, order: number[], startMin: number, end: LatLng): Trip<T> {
+  let t = 0;
+  let km = 0;
+  let prev: LatLng = c.kitchen;
+  const stops: TimedStop<T>[] = [];
+  for (const i of order) {
+    const s = c.stops[i];
+    t += c.drive(prev, s);
+    km += c.km(prev, s);
+    stops.push({ stop: s, key: stopKey(s), arriveMin: startMin + t });
+    t += c.st.stopMin;
+    prev = s;
+  }
+  t += c.drive(prev, end);
+  km += c.km(prev, end);
+  const ordered = order.map((i) => c.stops[i]);
+  return {
+    stops,
+    portions: ordered.reduce((a, x) => a + x.portions, 0),
+    km,
+    startMin,
+    endMin: startMin + t,
+    closed: true,
+    overCapacity: false,
+    links: directionsLinks(c.kitchen, [...ordered, end]),
+  };
 }
 
 /** Ручное распределение применимо, если число курьеров то же и есть хотя бы одна знакомая точка. */
@@ -424,7 +508,7 @@ export function overrideApplies<T>(stops: Stop<T>[], o: RouteOverride | null | u
 }
 
 /** Для новых точек (после ручной правки) берём рейс ближайшей по углу знакомой точки. */
-function assignmentFor<T>(c: Ctx<T>, o: RouteOverride): { c: number; t: number }[] {
+function assignmentFor<T>(c: Ctx<T>, o: RouteOverride): Asg[] {
   const known = c.sorted.filter((i) => o.assign[stopKey(c.stops[i])]);
   const k = Math.cos(rad(c.kitchen.lat));
   const ang = (i: number) => Math.atan2(c.stops[i].lat - c.kitchen.lat, (c.stops[i].lng - c.kitchen.lng) * k);
@@ -441,7 +525,8 @@ function assignmentFor<T>(c: Ctx<T>, o: RouteOverride): { c: number; t: number }
         best = j;
       }
     }
-    return o.assign[stopKey(c.stops[best])];
+    const n = o.assign[stopKey(c.stops[best])];
+    return { c: n.c, t: n.t }; // новая точка: только курьер и рейс соседа, без места в порядке и без «по дороге домой»
   });
 }
 
@@ -637,14 +722,16 @@ export function planDay<T>(all: T[], a: TripAccess<T>, kitchen: LatLng, couriers
   if (!stops.length) return { couriers: [], noPoint, taxi, manual: false };
   const c = new Ctx(stops, kitchen, st);
   // «По дороге домой» (1 курьер): точка h не входит в рейсы по вместимости, затем ставится последней в последний рейс, финиш — дом курьера
-  const h = homeStopIndex(c, a, couriers);
+  const manualHome = overrideApplies(stops, override, couriers) && Object.values(override.assign).some((x) => x.h === true || typeof x.s === 'number');
+  // ручной порядок / «по дороге домой» на день заменяют автоматическое правило «по дороге домой»
+  const h = manualHome ? -1 : homeStopIndex(c, a, couriers);
   const home = (cr: CourierTrips<T> | null) => (cr && h >= 0 ? withHome(c, cr, h, st.home!) : cr);
   if (overrideApplies(stops, override, couriers)) {
     const asg = assignmentFor(c, override);
     const out: CourierTrips<T>[] = [];
     for (let ci = 1; ci <= couriers; ci++) {
       const sub = stops.map((_, i) => i).filter((i) => i !== h && Math.min(couriers, Math.max(1, asg[i].c)) === ci);
-      const r = home(planManual(c, sub, (i) => asg[i].t));
+      const r = home(planManual(c, sub, asg, st.home));
       if (r) out.push(r);
     }
     return { couriers: out, noPoint, taxi, manual: true };
