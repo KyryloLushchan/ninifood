@@ -5,8 +5,10 @@ let fails = 0;
 const ok = (c: boolean, msg: string) => { if (!c) { fails++; console.log('  ❌', msg); } else console.log('  ✅', msg); };
 const strip = (t: string) => t.replace(/<[^>]+>/g, '');
 
-ok(fmtAmount(5400, 'ml') === '5,4 l' && fmtAmount(540, 'ml') === '540 ml', 'мл / литры');
-ok(fmtAmount(1440, 'g') === '1,5 kg' && fmtAmount(4950, 'g') === '5 kg' && fmtAmount(999.2, 'g') === '1 kg', 'кг вверх с 1 знаком');
+ok(fmtAmount(5400, 'ml') === '5,4 l' && fmtAmount(540, 'ml') === '540 ml' && fmtAmount(3600, 'ml') === '3,6 l', 'мл / литры');
+ok(fmtAmount(1440, 'g') === '1,4 kg' && fmtAmount(4950, 'g') === '5,0 kg' && fmtAmount(999.2, 'g') === '1,0 kg', 'кг: обычное округление до 0,1');
+ok(fmtAmount(1008, 'g') === '1,0 kg' && fmtAmount(1206, 'g') === '1,2 kg' && fmtAmount(1250, 'g') === '1,3 kg' && fmtAmount(2880, 'g') === '2,9 kg', '1,008 → 1,0; 1,206 → 1,2; 1,25 → 1,3');
+ok(fmtAmount(999, 'g') === '999 g' && fmtAmount(39.6, 'g') === '40 g', 'меньше 1 kg — граммы вверх');
 ok(fmtAmount(0.2 * 15, 'g') === '3 g' && fmtAmount(3.6, 'g') === '4 g', 'граммы вверх, без ошибок дробей');
 ok(fmtAmount(9.5, 'pc') === '10 quả' && fmtAmount(3, 'pc') === '3 quả', 'яйца вверх до целых');
 

@@ -28,14 +28,18 @@ const ddmm = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
 const addDays = (iso: string, n: number) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 /** Вверх (продуктов не меньше нужного); эпсилон — от ошибок дробей (0,2 × 15 = 3.0000000000000004). */
 const up = (x: number, step = 1) => Math.ceil(x / step - 1e-9) * step;
-const dec = (x: number) => String(Math.round(x * 10) / 10).replace('.', ',');
+/** Обычное округление до 0,1, всегда с одним знаком: 1,008 → «1,0»; 1,206 → «1,2»; 1,25 → «1,3». */
+const dec1 = (x: number) => (Math.round(x * 10 + 1e-9) / 10).toFixed(1).replace('.', ',');
 
-/** Количество за день: g → «450 g» / «1,5 kg» (от 1000 g, 1 знак, вверх); ml → «540 ml» / «5,4 l»; pc (яйца) → «10 quả», вверх до целых. */
+/**
+ * Количество за день: меньше 1000 g / ml — вверх до целых («450 g», «540 ml»); от 1000 — kg / l с обычным округлением
+ * до 0,1 («1,0 kg», «1,2 kg», «5,4 l»); pc (яйца) → «10 quả», вверх до целых.
+ */
 export function fmtAmount(total: number, unit: KitchenProduct['unit']): string {
   if (unit === 'pc') return `${up(total)} quả`;
   const big = unit === 'g' ? 'kg' : 'l';
   const g = up(total);
-  return g >= 1000 ? `${dec(up(g / 1000, 0.1))} ${big}` : `${g} ${unit}`;
+  return g >= 1000 ? `${dec1(g / 1000)} ${big}` : `${g} ${unit}`;
 }
 
 /** Суббота: напомнить поставить квашеную капусту на ближайшую среду (готовится 4–5 дней), если среда рабочая. */
