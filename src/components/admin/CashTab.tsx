@@ -290,7 +290,11 @@ export function CashTab() {
             <div>
               <div className="text-[15px] font-extrabold">
                 {r.title ?? (r.move ? catName.get(r.move.category_id) : null) ?? 'Без категории'}
-                {r.pay && <span className="ml-2 rounded-full bg-sand px-2 py-0.5 align-middle text-[11px] font-extrabold text-ink-muted">{PAY_TAG[r.pay]}</span>}
+                {r.pay === 'qr' ? (
+                  <span className="ml-2 rounded-full bg-success-bg px-2.5 py-0.5 align-middle font-serif text-[17px] font-bold text-success">{PAY_TAG.qr}</span>
+                ) : r.pay ? (
+                  <span className="ml-2 rounded-full bg-sand px-2 py-0.5 align-middle text-[11px] font-extrabold text-ink-muted">{PAY_TAG[r.pay]}</span>
+                ) : null}
               </div>
               <div className="text-xs text-ink-muted">
                 {r.date.slice(8, 10)}.{r.date.slice(5, 7)}.{r.date.slice(0, 4)}
