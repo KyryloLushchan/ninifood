@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { todayISO } from '@/lib/dates';
+import { dayRangeUTC, todayISO } from '@/lib/dates';
 import { fmtMoney } from '@/lib/format';
 import { adminDb } from '@/lib/admin/client';
 import { ruError } from '@/lib/admin/errors';
@@ -12,6 +12,42 @@ import { useReadOnly } from './role';
 
 const TYPE_LABEL = { in: 'Приход', out: 'Расход' } as const;
 type Type = keyof typeof TYPE_LABEL;
+
+/** Способ оплаты строки прихода по заказу. */
+type Pay = 'cash' | 'qr' | 'other';
+const PAY_TAG: Record<Pay, string> = { cash: 'Нал', qr: 'QR', other: 'Прочее' };
+const PAY_TITLE: Record<Exclude<Pay, 'cash'>, string> = { qr: 'Оплата по QR', other: 'Другой способ оплаты' };
+
+/**
+ * Строка списка: запись кассы (ручная или автозапись наличных) или приход по заказу QR / «другой способ» (только показ,
+ * в cash_movements не хранится — «Деньги» его не видят дважды). `at` — время поступления: наличные — отметка админом «Доставлено»
+ * первого дня (`order_days.delivered_at`), QR/прочее — первое подтверждение (`orders.confirmed_at`); нет времени — не показываем.
+ */
+interface Row {
+  key: string;
+  date: string;
+  at: string | null;
+  type: Type;
+  amount: number;
+  comment: string | null;
+  pay: Pay | null;
+  title: string | null;
+  move: CashMovement | null;
+}
+
+interface OrderPay {
+  id: string;
+  order_number: string;
+  telegram: string;
+  payment_method: Pay;
+  total: number;
+  created_at: string;
+  confirmed_at: string | null;
+}
+
+const danangDate = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(iso));
+const hhmm = (iso: string) => new Intl.DateTimeFormat('ru', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+const nick = (t: string) => '@' + t.trim().replace(/^(https?:\/\/)?(www\.)?t\.me\//i, '').replace(/^@/, '');
 
 interface Form {
   type: Type;
@@ -29,7 +65,7 @@ export function CashTab() {
   const [to, setTo] = useState(todayISO());
   const [typeFilter, setTypeFilter] = useState<'' | Type>('');
   const [cats, setCats] = useState<CashCategory[]>([]);
-  const [rows, setRows] = useState<CashMovement[] | null>(null);
+  const [rows, setRows] = useState<Row[] | null>(null);
   const [form, setForm] = useState<Form>(emptyForm);
   const [editId, setEditId] = useState<number | null>(null);
   const [confirmDel, setConfirmDel] = useState<number | null>(null);
@@ -54,11 +90,55 @@ export function CashTab() {
   }, []);
 
   const load = useCallback(async () => {
-    let q = adminDb.from('cash_movements').select('id, date, type, category_id, amount, comment, order_id').gte('date', a).lte('date', b).order('date', { ascending: false }).order('id', { ascending: false });
+    let q = adminDb
+      .from('cash_movements')
+      .select('id, date, type, category_id, amount, comment, order_id, orders(order_days(delivery_date, delivered_at))')
+      .gte('date', a)
+      .lte('date', b)
+      .order('date', { ascending: false })
+      .order('id', { ascending: false });
     if (typeFilter) q = q.eq('type', typeFilter);
-    const { data, error } = await q;
-    if (error) setError(ruError(error.message));
-    else setRows((data ?? []) as CashMovement[]);
+    // QR и «другой способ»: дата — первое подтверждение; старые заказы без времени подтверждения — по дате создания.
+    const { from: f, to: t } = dayRangeUTC(a, b);
+    const cols = 'id, order_number, telegram, payment_method, total, created_at, confirmed_at';
+    const base = () => adminDb.from('orders').select(cols).in('status', ['confirmed', 'delivered']).neq('payment_method', 'cash');
+    const withIn = typeFilter !== 'out';
+    const [m, c, n] = await Promise.all([
+      q,
+      withIn ? base().gte('confirmed_at', f).lt('confirmed_at', t) : Promise.resolve({ data: [], error: null }),
+      withIn ? base().is('confirmed_at', null).gte('created_at', f).lt('created_at', t) : Promise.resolve({ data: [], error: null }),
+    ]);
+    const err = m.error ?? c.error ?? n.error;
+    if (err) return setError(ruError(err.message));
+    type MoveRow = CashMovement & { orders: { order_days: { delivery_date: string; delivered_at: string | null }[] } | null };
+    const list: Row[] = ((m.data ?? []) as unknown as MoveRow[]).map(({ orders, ...mv }) => ({
+      key: `m${mv.id}`,
+      date: mv.date,
+      at: orders?.order_days.find((d) => d.delivery_date === mv.date)?.delivered_at ?? null,
+      type: mv.type,
+      amount: mv.amount,
+      comment: mv.comment,
+      pay: mv.order_id ? 'cash' : null,
+      title: null,
+      move: mv,
+    }));
+    for (const o of [...(c.data ?? []), ...(n.data ?? [])] as OrderPay[]) {
+      const pay = o.payment_method === 'other' ? 'other' : 'qr';
+      list.push({
+        key: `o${o.id}`,
+        date: danangDate(o.confirmed_at ?? o.created_at),
+        at: o.confirmed_at,
+        type: 'in',
+        amount: o.total,
+        comment: `${o.order_number} ${nick(o.telegram)}`,
+        pay,
+        title: PAY_TITLE[pay],
+        move: null,
+      });
+    }
+    // По дате (новые сверху), внутри дня — по времени; строки без времени — ниже.
+    list.sort((x, y) => y.date.localeCompare(x.date) || (y.at ?? '').localeCompare(x.at ?? '') || (y.move?.id ?? 0) - (x.move?.id ?? 0));
+    setRows(list);
   }, [a, b, typeFilter]);
 
   useEffect(() => {
@@ -111,8 +191,13 @@ export function CashTab() {
   const sums = useMemo(() => {
     let i = 0;
     let o = 0;
-    (rows ?? []).forEach((r) => (r.type === 'in' ? (i += r.amount) : (o += r.amount)));
-    return { in: i, out: o };
+    const by = { cash: 0, qr: 0, other: 0, manual: 0 };
+    (rows ?? []).forEach((r) => {
+      if (r.type === 'out') return void (o += r.amount);
+      i += r.amount;
+      by[r.pay ?? 'manual'] += r.amount;
+    });
+    return { in: i, out: o, by };
   }, [rows]);
 
   return (
@@ -183,37 +268,51 @@ export function CashTab() {
           </Btn>
         ))}
       </div>
-      <Card className="flex justify-between text-sm">
-        <div>Приход: <b className="text-success">{fmtMoney(sums.in)}</b></div>
-        <div>Расход: <b className="text-danger">{fmtMoney(sums.out)}</b></div>
+      <Card className="flex flex-col gap-1 text-sm">
+        <div className="flex justify-between">
+          <div>Приход: <b className="text-success">{fmtMoney(sums.in)}</b></div>
+          <div>Расход: <b className="text-danger">{fmtMoney(sums.out)}</b></div>
+        </div>
+        {sums.in > 0 && (
+          <div className="text-xs text-ink-muted">
+            Нал {fmtMoney(sums.by.cash)} · QR {fmtMoney(sums.by.qr)} · Прочее {fmtMoney(sums.by.other)}
+            {sums.by.manual > 0 && ` · вручную ${fmtMoney(sums.by.manual)}`}
+          </div>
+        )}
       </Card>
 
       {rows === null && <Note>Загрузка…</Note>}
       {rows?.length === 0 && <Note>Записей за период нет</Note>}
       <div className="contents lg:grid lg:grid-cols-2 lg:items-start lg:gap-3 min-[1536px]:grid-cols-3">
       {rows?.map((r) => (
-        <Card key={r.id} className="flex flex-col gap-2">
+        <Card key={r.key} className="flex flex-col gap-2">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-[15px] font-extrabold">
-                {catName.get(r.category_id) ?? 'Без категории'}
-                {r.order_id && <span className="ml-2 rounded-full bg-sand px-2 py-0.5 align-middle text-[11px] font-extrabold text-ink-muted">авто</span>}
+                {r.title ?? (r.move ? catName.get(r.move.category_id) : null) ?? 'Без категории'}
+                {r.pay && <span className="ml-2 rounded-full bg-sand px-2 py-0.5 align-middle text-[11px] font-extrabold text-ink-muted">{PAY_TAG[r.pay]}</span>}
               </div>
-              <div className="text-xs text-ink-muted">{r.date.slice(8, 10)}.{r.date.slice(5, 7)}.{r.date.slice(0, 4)}{r.comment ? ` · ${r.comment}` : ''}</div>
+              <div className="text-xs text-ink-muted">
+                {r.date.slice(8, 10)}.{r.date.slice(5, 7)}.{r.date.slice(0, 4)}
+                {r.at ? ` ${hhmm(r.at)}` : ''}
+                {r.comment ? ` · ${r.comment}` : ''}
+              </div>
             </div>
             <div className={`whitespace-nowrap font-serif text-[17px] font-bold ${r.type === 'in' ? 'text-success' : 'text-danger'}`}>
               {r.type === 'in' ? '+' : '−'}{fmtMoney(r.amount)}
             </div>
           </div>
-          {r.order_id ? (
+          {r.pay === 'cash' ? (
             <div className="text-xs text-ink-muted">Создаётся автоматически при отметке «Доставлено» (вкладка «Курьер»); вручную не меняется.</div>
-          ) : readOnly ? null : (
+          ) : r.pay ? (
+            <div className="text-xs text-ink-muted">Из заказа: время подтверждения; вручную не меняется.</div>
+          ) : readOnly || !r.move ? null : (
           <div className="flex gap-2">
-            <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => startEdit(r)}>Изменить</Btn>
-            <Btn kind="danger" className="!min-h-9 !px-3 !text-sm" onClick={() => remove(r.id)}>
-              {confirmDel === r.id ? 'Точно удалить?' : 'Удалить'}
+            <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => startEdit(r.move!)}>Изменить</Btn>
+            <Btn kind="danger" className="!min-h-9 !px-3 !text-sm" onClick={() => remove(r.move!.id)}>
+              {confirmDel === r.move.id ? 'Точно удалить?' : 'Удалить'}
             </Btn>
-            {confirmDel === r.id && <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => setConfirmDel(null)}>Отмена</Btn>}
+            {confirmDel === r.move.id && <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => setConfirmDel(null)}>Отмена</Btn>}
           </div>
           )}
         </Card>
