@@ -1,5 +1,6 @@
 // Проверка чистых функций склада: node --experimental-strip-types tools/stock-check/check.mts
-import { balances, canDelete, fmtStock, parseQty, productKey } from '../../src/lib/admin/stock.ts';
+import { balances, canDelete, fmtStock, parseQty } from '../../src/lib/admin/stock.ts';
+import { productKey } from '../../supabase/functions/_shared/stock-key.ts';
 
 let bad = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -39,6 +40,8 @@ eq('нет движений', b.get('c') ?? 0, 0);
 eq('ключ', productKey('Hộp cơm giấy', new Set()), 'hop_com_giay');
 eq('ключ đ', productKey('Đậu phụ', new Set()), 'dau_phu');
 eq('ключ занят', productKey('Túi', new Set(['tui'])), 'tui_2');
+eq('ключ из RU (перевод не удался)', productKey('Куриное филе', new Set()), 'kurinoe_file');
+eq('ключ из пустого', productKey('!!!', new Set()), 'sp');
 
 const now = Date.parse('2026-12-22T10:00:00Z');
 eq('6 дней — можно', canDelete('2026-12-16T11:00:00Z', now), true);

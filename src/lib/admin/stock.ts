@@ -1,4 +1,4 @@
-// Склад: чистые функции (форматирование, ввод количества, остатки, ключ нового продукта). Без БД — проверка `tools/stock-check/check.mts`.
+// Склад: чистые функции (форматирование, ввод количества, остатки, ключ нового продукта — `supabase/functions/_shared/stock-key.ts`). Без БД — проверка `tools/stock-check/check.mts`.
 
 export type Unit = 'g' | 'ml' | 'pc';
 export type Category = 'food' | 'spice' | 'pack';
@@ -47,22 +47,6 @@ export function balances(moves: Move[]): Map<string, number> {
   const m = new Map<string, number>();
   for (const x of moves) m.set(x.product_key, (m.get(x.product_key) ?? 0) + (x.kind === 'in' ? 1 : -1) * Number(x.qty));
   return m;
-}
-
-/** Ключ нового продукта из вьетнамского названия: без диакритики, a–z0–9 и «_», до 40 символов, уникальный. */
-export function productKey(nameVi: string, taken: Set<string>): string {
-  const base =
-    nameVi
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[đĐ]/g, 'd')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, 34) || 'sp';
-  let k = base;
-  for (let i = 2; taken.has(k); i++) k = `${base}_${i}`;
-  return k;
 }
 
 /** Удалить движение можно только в течение 7 дней с момента записи (так же проверяет RLS). */

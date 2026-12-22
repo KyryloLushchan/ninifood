@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { todayISO } from '@/lib/dates';
 import { fmtMoney } from '@/lib/format';
 import { adminDb } from '@/lib/admin/client';
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from '@/config/supabase';
 import { ruError } from '@/lib/admin/errors';
 import {
   CATEGORY_LABEL,
@@ -13,7 +14,6 @@ import {
   fmtStock,
   inputUnit,
   parseQty,
-  productKey,
   type Category,
   type Move,
   type Reason,
@@ -24,7 +24,6 @@ import { useReadOnly } from './role';
 
 interface Product {
   key: string;
-  name_vi: string;
   name_ru: string;
   unit: Unit;
   category: Category;
@@ -61,6 +60,24 @@ async function loadAllMoves(): Promise<{ data: Move[]; error: string | null }> {
   }
 }
 
+/** Новый продукт / смена названия — edge-функция stock-product: вводится только RU, вьетнамское (для сообщения повару) переводит сервер. */
+async function stockProduct(body: Record<string, string>): Promise<{ ok: true; translated: boolean } | { ok: false; error: string }> {
+  try {
+    const { data } = await adminDb.auth.getSession();
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/stock-product`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${data.session?.access_token ?? ''}` },
+      body: JSON.stringify(body),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (res.ok && j.ok) return { ok: true, translated: j.translated === true };
+    return { ok: false, error: j.code === 'forbidden' ? 'Нет прав.' : j.code === 'bad_name' ? 'Введите название (до 80 символов).' : 'Не удалось сохранить. Попробуйте ещё раз.' };
+  } catch {
+    return { ok: false, error: 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.' };
+  }
+}
+const NO_TR = 'Перевод на вьетнамский не удался — повару будет показано русское название.';
+
 type Mode = null | 'in' | 'out' | 'product';
 interface MoveForm {
   key: string;
@@ -80,14 +97,15 @@ export function StockTab() {
   const [cat, setCat] = useState<'' | Category>('');
   const [mode, setMode] = useState<Mode>(null);
   const [form, setForm] = useState<MoveForm>(emptyMove());
-  const [np, setNp] = useState({ name_vi: '', name_ru: '', unit: 'g' as Unit, category: 'food' as Category });
+  const [np, setNp] = useState({ name_ru: '', unit: 'g' as Unit, category: 'food' as Category });
+  const [warn, setWarn] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const [p, m] = await Promise.all([adminDb.from('kitchen_products').select('key, name_vi, name_ru, unit, category, sort').order('sort').order('key'), loadAllMoves()]);
+    const [p, m] = await Promise.all([adminDb.from('kitchen_products').select('key, name_ru, unit, category, sort').order('sort').order('key'), loadAllMoves()]);
     if (p.error) return setError(ruError(p.error.message));
     if (m.error) return setError(ruError(m.error));
     setProducts((p.data ?? []) as Product[]);
@@ -102,7 +120,7 @@ export function StockTab() {
   const byKey = useMemo(() => new Map((products ?? []).map((p) => [p.key, p])), [products]);
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (products ?? []).filter((p) => (!cat || p.category === cat) && (!q || p.name_ru.toLowerCase().includes(q) || p.name_vi.toLowerCase().includes(q)));
+    return (products ?? []).filter((p) => (!cat || p.category === cat) && (!q || p.name_ru.toLowerCase().includes(q)));
   }, [products, search, cat]);
 
   const startMove = (kind: 'in' | 'out', key = '') => {
@@ -110,12 +128,14 @@ export function StockTab() {
     setForm(emptyMove(key));
     setError('');
     setMsg('');
+    setWarn('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const saveMove = async () => {
     setError('');
     setMsg('');
+    setWarn('');
     const p = byKey.get(form.key);
     if (!p) return setError('Выберите продукт.');
     const qty = parseQty(form.qty, p.unit);
@@ -144,21 +164,17 @@ export function StockTab() {
   const saveProduct = async () => {
     setError('');
     setMsg('');
-    const vi = np.name_vi.trim();
+    setWarn('');
     const ru = np.name_ru.trim();
-    if (!vi || !ru) return setError('Введите название на вьетнамском и на русском.');
-    if (vi.length > 80 || ru.length > 80) return setError('Название — не длиннее 80 символов.');
-    const all = products ?? [];
-    const key = productKey(vi, new Set(all.map((p) => p.key)));
-    const sort = Math.max(0, ...all.map((p) => p.sort)) + 10;
+    if (!ru) return setError('Введите название.');
+    if (ru.length > 80) return setError('Название — не длиннее 80 символов.');
     setBusy(true);
-    const { error } = await adminDb
-      .from('kitchen_products')
-      .insert({ key, name_vi: vi, name_ru: ru, unit: np.unit, category: np.category, spice: np.category === 'spice', sort });
+    const r = await stockProduct({ action: 'create', name_ru: ru, unit: np.unit, category: np.category });
     setBusy(false);
-    if (error) return setError(ruError(error.message));
+    if (!r.ok) return setError(r.error);
     setMsg(`Продукт добавлен: ${ru}`);
-    setNp({ name_vi: '', name_ru: '', unit: 'g', category: 'food' });
+    if (!r.translated) setWarn(NO_TR);
+    setNp({ name_ru: '', unit: 'g', category: 'food' });
     setMode(null);
     load();
   };
@@ -187,7 +203,7 @@ export function StockTab() {
                 return items.length ? (
                   <optgroup key={c} label={CATEGORY_LABEL[c]}>
                     {items.map((p) => (
-                      <option key={p.key} value={p.key}>{p.name_ru} · {p.name_vi}</option>
+                      <option key={p.key} value={p.key}>{p.name_ru}</option>
                     ))}
                   </optgroup>
                 ) : null;
@@ -235,10 +251,6 @@ export function StockTab() {
         <Card className="flex flex-col gap-3">
           <div className="text-[15px] font-extrabold">Новый продукт</div>
           <div>
-            <Label>Название (VI)</Label>
-            <input className={inputCls} value={np.name_vi} maxLength={80} onChange={(e) => setNp({ ...np, name_vi: e.target.value })} />
-          </div>
-          <div>
             <Label>Название (RU)</Label>
             <input className={inputCls} value={np.name_ru} maxLength={80} onChange={(e) => setNp({ ...np, name_ru: e.target.value })} />
           </div>
@@ -260,7 +272,7 @@ export function StockTab() {
               </select>
             </div>
           </div>
-          <div className="text-xs text-ink-muted">Единицу после добавления изменить нельзя.</div>
+          <div className="text-xs text-ink-muted">Вьетнамское название для повара переводится автоматически. Единицу после добавления изменить нельзя.</div>
           <Err>{error}</Err>
           <div className="flex gap-2">
             <Btn onClick={saveProduct} disabled={busy} className="flex-1">{busy ? 'Сохраняем…' : 'Добавить'}</Btn>
@@ -269,10 +281,11 @@ export function StockTab() {
         </Card>
       )}
 
+      {warn && <div className="rounded-chip bg-accent-soft px-3 py-2 text-sm font-bold text-accent-dark">{warn}</div>}
       {msg && <div className="rounded-chip bg-success-bg px-3 py-2 text-sm font-bold text-success">{msg}</div>}
       {!mode && <Err>{error}</Err>}
 
-      <input className={inputCls} placeholder="Поиск: название VI или RU" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <input className={inputCls} placeholder="Поиск по названию" value={search} onChange={(e) => setSearch(e.target.value)} />
       <div className="grid grid-cols-4 gap-1.5">
         {([['', 'Все'], ...Object.entries(CATEGORY_LABEL)] as [string, string][]).map(([v, label]) => (
           <Btn key={v} kind={cat === v ? 'outline' : 'ghost'} className="!px-1 !text-sm" onClick={() => setCat(v as '' | Category)}>{label}</Btn>
@@ -319,7 +332,9 @@ function ProductCard({
   const [rows, setRows] = useState<MoveRow[] | null>(null);
   const [error, setError] = useState('');
   const [confirmDel, setConfirmDel] = useState<number | null>(null);
-  const [edit, setEdit] = useState<{ vi: string; ru: string } | null>(null);
+  const [edit, setEdit] = useState<string | null>(null);
+  const [warn, setWarn] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const loadRows = useCallback(async () => {
     const { data, error } = await adminDb
@@ -348,12 +363,17 @@ function ProductCard({
   };
 
   const saveName = async () => {
-    if (!edit) return;
-    const vi = edit.vi.trim();
-    const ru = edit.ru.trim();
-    if (!vi || !ru) return setError('Введите оба названия.');
-    const { error } = await adminDb.from('kitchen_products').update({ name_vi: vi, name_ru: ru }).eq('key', p.key);
-    if (error) return setError(ruError(error.message));
+    if (edit === null) return;
+    const ru = edit.trim();
+    if (!ru) return setError('Введите название.');
+    if (ru === p.name_ru) return setEdit(null);
+    setError('');
+    setWarn('');
+    setSaving(true);
+    const r = await stockProduct({ action: 'rename', key: p.key, name_ru: ru });
+    setSaving(false);
+    if (!r.ok) return setError(r.error);
+    if (!r.translated) setWarn(NO_TR);
     setEdit(null);
     onChanged();
   };
@@ -363,7 +383,7 @@ function ProductCard({
       <div role="button" tabIndex={0} onClick={onToggle} onKeyDown={(e) => e.key === 'Enter' && onToggle()} className="flex cursor-pointer items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-[15px] font-extrabold">{p.name_ru}</div>
-          <div className="text-xs text-ink-muted">{p.name_vi} · {CATEGORY_LABEL[p.category]} · {p.unit === 'pc' ? 'шт' : p.unit}</div>
+          <div className="text-xs text-ink-muted">{CATEGORY_LABEL[p.category]} · {p.unit === 'pc' ? 'шт' : p.unit}</div>
         </div>
         <div className={`whitespace-nowrap font-serif text-[17px] font-bold ${balance < 0 ? 'text-danger' : 'text-ink'}`}>{fmtStock(balance, p.unit)}</div>
       </div>
@@ -373,20 +393,23 @@ function ProductCard({
             <div className="flex flex-wrap gap-2">
               <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => onMove('in', p.key)}>➕ Приход</Btn>
               <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => onMove('out', p.key)}>➖ Списание</Btn>
-              <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => setEdit(edit ? null : { vi: p.name_vi, ru: p.name_ru })}>✏️ Название</Btn>
+              <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => setEdit(edit === null ? p.name_ru : null)}>✏️ Название</Btn>
             </div>
           )}
-          {edit && (
+          {edit !== null && (
             <div className="flex flex-col gap-2">
-              <input className={inputCls} value={edit.vi} maxLength={80} onChange={(e) => setEdit({ ...edit, vi: e.target.value })} placeholder="Название (VI)" />
-              <input className={inputCls} value={edit.ru} maxLength={80} onChange={(e) => setEdit({ ...edit, ru: e.target.value })} placeholder="Название (RU)" />
-              <div className="text-xs text-ink-muted">Название меняется и в сообщении повару. Единицу изменить нельзя.</div>
+              <div>
+                <Label>Название (RU)</Label>
+                <input className={inputCls} value={edit} maxLength={80} onChange={(e) => setEdit(e.target.value)} />
+              </div>
+              <div className="text-xs text-ink-muted">Название меняется и в сообщении повару (переводится на вьетнамский автоматически). Единицу изменить нельзя.</div>
               <div className="flex gap-2">
-                <Btn className="!min-h-9 flex-1 !text-sm" onClick={saveName}>Сохранить</Btn>
+                <Btn className="!min-h-9 flex-1 !text-sm" onClick={saveName} disabled={saving}>{saving ? 'Сохраняем…' : 'Сохранить'}</Btn>
                 <Btn kind="ghost" className="!min-h-9 !text-sm" onClick={() => setEdit(null)}>Отмена</Btn>
               </div>
             </div>
           )}
+          {warn && <div className="rounded-chip bg-accent-soft px-3 py-2 text-sm font-bold text-accent-dark">{warn}</div>}
           <Err>{error}</Err>
           <div className="text-[13px] font-bold text-ink-muted">История движений</div>
           {rows === null && <div className="text-sm text-ink-muted">Загрузка…</div>}
