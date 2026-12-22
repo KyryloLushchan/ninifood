@@ -9,10 +9,10 @@ import { TurnstileBox } from '@/components/ui/TurnstileWidget';
 import { AdsTab } from './AdsTab';
 import { CashTab } from './CashTab';
 import { CourierTab } from './CourierTab';
-import { MenuTab } from './MenuTab';
 import { MoneyTab } from './MoneyTab';
 import { OrdersTab } from './OrdersTab';
 import { SettingsTab } from './SettingsTab';
+import { StockTab } from './StockTab';
 import { SubscriptionsTab } from './SubscriptionsTab';
 import { Btn, Err, inputCls } from './ui';
 
@@ -20,7 +20,8 @@ const TABS = [
   ['courier', 'Курьер', '🚚'],
   ['orders', 'Заказы', '📋'],
   ['subs', 'Подписки', '🔁'],
-  ['menu', 'Меню', '🍲'],
+  // «Меню» скрыта с 22.12.2026 (код MenuTab.tsx оставлен; меню сайта правится SQL-ом). Вернуть: ['menu', 'Меню', '🍲'] + рендер ниже.
+  ['stock', 'Склад', '📦'],
   ['cash', 'Касса', '🧾'],
   ['money', 'Деньги', '💰'],
   ['ads', 'Реклама', '📣'],
@@ -122,7 +123,7 @@ export function AdminApp() {
         {tab === 'courier' && <CourierTab />}
         {tab === 'orders' && <OrdersTab adminEmail={session.user.email ?? session.user.id} />}
         {tab === 'subs' && <SubscriptionsTab adminEmail={session.user.email ?? session.user.id} />}
-        {tab === 'menu' && <MenuTab />}
+        {tab === 'stock' && <StockTab />}
         {tab === 'cash' && <CashTab />}
         {tab === 'money' && <MoneyTab />}
         {tab === 'ads' && <AdsTab />}
