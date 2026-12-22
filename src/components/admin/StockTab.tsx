@@ -28,6 +28,7 @@ interface Product {
   unit: Unit;
   category: Category;
   sort: number;
+  stock_hidden: boolean;
 }
 
 interface MoveRow {
@@ -76,6 +77,14 @@ async function stockProduct(body: Record<string, string>): Promise<{ ok: true; t
     return { ok: false, error: 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.' };
   }
 }
+/** Продукты из техкарт повара (kitchen_recipes.items[].p) — их нельзя удалить, только скрыть со склада. */
+function usedKeys(rows: { items: unknown }[]): Set<string> {
+  const s = new Set<string>();
+  for (const r of rows) for (const it of Array.isArray(r.items) ? r.items : []) if (it && typeof it.p === 'string') s.add(it.p);
+  return s;
+}
+/** «запись / записи / записей» для числа. */
+const plural = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? 'запись' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'записи' : 'записей');
 const NO_TR = 'Перевод на вьетнамский не удался — повару будет показано русское название.';
 
 type Mode = null | 'in' | 'out' | 'product';
@@ -94,7 +103,8 @@ export function StockTab() {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [moves, setMoves] = useState<Move[]>([]);
   const [search, setSearch] = useState('');
-  const [cat, setCat] = useState<'' | Category>('');
+  const [cat, setCat] = useState<'' | Category | 'hidden'>('');
+  const [used, setUsed] = useState<Set<string>>(new Set());
   const [mode, setMode] = useState<Mode>(null);
   const [form, setForm] = useState<MoveForm>(emptyMove());
   const [np, setNp] = useState({ name_ru: '', unit: 'g' as Unit, category: 'food' as Category });
@@ -105,11 +115,17 @@ export function StockTab() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const [p, m] = await Promise.all([adminDb.from('kitchen_products').select('key, name_ru, unit, category, sort').order('sort').order('key'), loadAllMoves()]);
+    const [p, m, r] = await Promise.all([
+      adminDb.from('kitchen_products').select('key, name_ru, unit, category, sort, stock_hidden').order('sort').order('key'),
+      loadAllMoves(),
+      adminDb.from('kitchen_recipes').select('items'),
+    ]);
     if (p.error) return setError(ruError(p.error.message));
     if (m.error) return setError(ruError(m.error));
+    if (r.error) return setError(ruError(r.error.message));
     setProducts((p.data ?? []) as Product[]);
     setMoves(m.data);
+    setUsed(usedKeys((r.data ?? []) as { items: unknown }[]));
   }, []);
 
   useEffect(() => {
@@ -117,10 +133,15 @@ export function StockTab() {
   }, [load]);
 
   const bal = useMemo(() => balances(moves), [moves]);
+  const moveCount = useMemo(() => {
+    const c = new Map<string, number>();
+    for (const x of moves) c.set(x.product_key, (c.get(x.product_key) ?? 0) + 1);
+    return c;
+  }, [moves]);
   const byKey = useMemo(() => new Map((products ?? []).map((p) => [p.key, p])), [products]);
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (products ?? []).filter((p) => (!cat || p.category === cat) && (!q || p.name_ru.toLowerCase().includes(q)));
+    return (products ?? []).filter((p) => (cat === 'hidden' ? p.stock_hidden : !p.stock_hidden && (!cat || p.category === cat)) && (!q || p.name_ru.toLowerCase().includes(q)));
   }, [products, search, cat]);
 
   const startMove = (kind: 'in' | 'out', key = '') => {
@@ -199,7 +220,7 @@ export function StockTab() {
             <select className={inputCls} value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })}>
               <option value="">Выберите…</option>
               {(Object.keys(CATEGORY_LABEL) as Category[]).map((c) => {
-                const items = (products ?? []).filter((p) => p.category === c);
+                const items = (products ?? []).filter((p) => p.category === c && !p.stock_hidden);
                 return items.length ? (
                   <optgroup key={c} label={CATEGORY_LABEL[c]}>
                     {items.map((p) => (
@@ -286,14 +307,14 @@ export function StockTab() {
       {!mode && <Err>{error}</Err>}
 
       <input className={inputCls} placeholder="Поиск по названию" value={search} onChange={(e) => setSearch(e.target.value)} />
-      <div className="grid grid-cols-4 gap-1.5">
-        {([['', 'Все'], ...Object.entries(CATEGORY_LABEL)] as [string, string][]).map(([v, label]) => (
-          <Btn key={v} kind={cat === v ? 'outline' : 'ghost'} className="!px-1 !text-sm" onClick={() => setCat(v as '' | Category)}>{label}</Btn>
+      <div className="grid grid-cols-3 gap-1.5 md:grid-cols-5">
+        {([['', 'Все'], ...Object.entries(CATEGORY_LABEL), ['hidden', 'Скрытые']] as [string, string][]).map(([v, label]) => (
+          <Btn key={v} kind={cat === v ? 'outline' : 'ghost'} className="!px-1 !text-sm" onClick={() => setCat(v as '' | Category | 'hidden')}>{label}</Btn>
         ))}
       </div>
 
       {products === null && !error && <Note>Загрузка…</Note>}
-      {products && list.length === 0 && <Note>{cat === 'pack' && !search ? 'В «Упаковке» пока нет продуктов' : 'Ничего не найдено'}</Note>}
+      {products && list.length === 0 && <Note>{cat === 'pack' && !search ? 'В «Упаковке» пока нет продуктов' : cat === 'hidden' && !search ? 'Скрытых продуктов нет' : 'Ничего не найдено'}</Note>}
       <div className="contents lg:grid lg:grid-cols-2 lg:items-start lg:gap-3 min-[1536px]:grid-cols-3">
         {list.map((p) => (
           <ProductCard
@@ -305,6 +326,15 @@ export function StockTab() {
             readOnly={readOnly}
             onMove={startMove}
             onChanged={load}
+            inRecipes={used.has(p.key)}
+            moves={moveCount.get(p.key) ?? 0}
+            onDeleted={(name, n) => {
+              setOpen(null);
+              setError('');
+              setWarn('');
+              setMsg(`Продукт удалён: ${name}${n ? ` (и ${n} ${plural(n)} движений)` : ''}`);
+              load();
+            }}
           />
         ))}
       </div>
@@ -320,6 +350,9 @@ function ProductCard({
   readOnly,
   onMove,
   onChanged,
+  inRecipes,
+  moves,
+  onDeleted,
 }: {
   p: Product;
   balance: number;
@@ -328,6 +361,9 @@ function ProductCard({
   readOnly: boolean;
   onMove: (kind: 'in' | 'out', key: string) => void;
   onChanged: () => void;
+  inRecipes: boolean;
+  moves: number;
+  onDeleted: (name: string, moves: number) => void;
 }) {
   const [rows, setRows] = useState<MoveRow[] | null>(null);
   const [error, setError] = useState('');
@@ -335,6 +371,7 @@ function ProductCard({
   const [edit, setEdit] = useState<string | null>(null);
   const [warn, setWarn] = useState('');
   const [saving, setSaving] = useState(false);
+  const [del, setDel] = useState<null | 'confirm' | 'hide'>(null);
 
   const loadRows = useCallback(async () => {
     const { data, error } = await adminDb
@@ -378,6 +415,33 @@ function ProductCard({
     onChanged();
   };
 
+  const setHidden = async (hidden: boolean) => {
+    setError('');
+    setSaving(true);
+    const { error } = await adminDb.from('kitchen_products').update({ stock_hidden: hidden }).eq('key', p.key);
+    setSaving(false);
+    if (error) return setError(ruError(error.message));
+    setDel(null);
+    onChanged();
+  };
+
+  const askDelete = () => {
+    setError('');
+    setDel(del ? null : inRecipes ? 'hide' : 'confirm');
+  };
+
+  const doDelete = async () => {
+    setError('');
+    setSaving(true);
+    const { data, error } = await adminDb.rpc('admin_stock_delete_product', { p_key: p.key });
+    setSaving(false);
+    if (error) {
+      if (error.message.includes('in_recipes')) return setDel('hide');
+      return setError(error.message.includes('forbidden') ? 'Нет прав.' : ruError(error.message));
+    }
+    onDeleted(p.name_ru, Number((data as { moves?: number } | null)?.moves ?? 0));
+  };
+
   return (
     <Card className="flex flex-col gap-2">
       <div role="button" tabIndex={0} onClick={onToggle} onKeyDown={(e) => e.key === 'Enter' && onToggle()} className="flex cursor-pointer items-start justify-between gap-3">
@@ -394,6 +458,34 @@ function ProductCard({
               <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => onMove('in', p.key)}>➕ Приход</Btn>
               <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => onMove('out', p.key)}>➖ Списание</Btn>
               <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => setEdit(edit === null ? p.name_ru : null)}>✏️ Название</Btn>
+              {p.stock_hidden ? (
+                <Btn kind="ghost" className="!min-h-9 !px-3 !text-sm" onClick={() => setHidden(false)} disabled={saving}>↩️ Вернуть</Btn>
+              ) : (
+                <Btn kind="danger" className="!min-h-9 !px-3 !text-sm" onClick={askDelete}>🗑 Удалить</Btn>
+              )}
+            </div>
+          )}
+          {!readOnly && p.stock_hidden && <div className="text-xs text-ink-muted">Скрыт со склада: в списке не показывается, повару продолжает идти.</div>}
+          {!readOnly && del === 'confirm' && (
+            <div className="flex flex-col gap-2 rounded-chip bg-danger-bg px-3 py-2">
+              <div className="text-sm font-bold text-danger">
+                Удалить «{p.name_ru}» из справочника?{moves ? ` Вместе с ним будут удалены его движения (приход и списание): ${moves} ${plural(moves)}.` : ''}
+              </div>
+              <div className="flex gap-2">
+                <Btn kind="danger" className="!min-h-9 flex-1 !text-sm" onClick={doDelete} disabled={saving}>{saving ? 'Удаляем…' : 'Точно удалить'}</Btn>
+                <Btn kind="ghost" className="!min-h-9 !text-sm" onClick={() => setDel(null)}>Отмена</Btn>
+              </div>
+            </div>
+          )}
+          {!readOnly && del === 'hide' && (
+            <div className="flex flex-col gap-2 rounded-chip bg-accent-soft px-3 py-2">
+              <div className="text-sm font-bold text-accent-dark">
+                Продукт есть в техкартах повара — удалить нельзя. Можно скрыть со склада: здесь он не будет показываться, а в сообщении повару останется.
+              </div>
+              <div className="flex gap-2">
+                <Btn className="!min-h-9 flex-1 !text-sm" onClick={() => setHidden(true)} disabled={saving}>{saving ? 'Сохраняем…' : 'Скрыть со склада'}</Btn>
+                <Btn kind="ghost" className="!min-h-9 !text-sm" onClick={() => setDel(null)}>Отмена</Btn>
+              </div>
             </div>
           )}
           {edit !== null && (
