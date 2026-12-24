@@ -2,7 +2,7 @@
 import { clientKey, computeDayPay, parsePaySettings, type CourierDayPay, type PayRow, type PaySettings } from './courier-pay.ts';
 import { parseTripSettings, type RouteOverride } from './trips.ts';
 
-const KEYS = ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min', 'courier_home_lat', 'courier_home_lng', 'home_route_nicks', 'home_route_max', 'courier_pay_per_address', 'courier_fuel_l100', 'courier_fuel_price', 'courier_pay_from', 'courier_lunch', 'courier_lunch_from'];
+const KEYS = ['kitchen_lat', 'kitchen_lng', 'couriers_count', 'trip_capacity', 'courier_speed_kmh', 'stop_minutes', 'road_factor', 'depart_time', 'deadline_time', 'trip_gap_min', 'courier_home_lat', 'courier_home_lng', 'home_route_nicks', 'home_route_max', 'home_route_points', 'home_route_radius_m', 'courier_pay_per_address', 'courier_fuel_l100', 'courier_fuel_price', 'courier_pay_from', 'courier_lunch', 'courier_lunch_from'];
 
 export interface PayrollResult {
   days: CourierDayPay[];

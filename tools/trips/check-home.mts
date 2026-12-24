@@ -51,13 +51,44 @@ console.log('— км: до дома вместо возврата на кухн
 }
 console.log('— правило не действует');
 {
-  ok(plan([...pts(7, 2), maf(3)]).couriers[0].trips.every((t) => t.closed && !t.endHome), 'порций ≤ 18 (14 + 3) — обычный маршрут');
-  ok(plan([...pts(9, 2), maf(5)]).couriers[0].trips.every((t) => t.closed && !t.endHome), 'у клиента 5 > 4 порций — обычная логика');
   ok(plan([...pts(9, 2), maf(3)], {}, 2).couriers.every((c) => c.trips.every((t) => t.closed && !t.endHome)), '2 курьера — обычный маршрут');
   ok(plan([...pts(9, 2), maf(3)], { courier_home_lat: '' }).couriers[0].trips.every((t) => t.closed && !t.endHome), 'нет точки дома — обычный маршрут');
   ok(plan([...pts(8, 2), { ...maf(3), taxi: true }, { n: 'x', nick: '@x', qty: 2, lat: 16.06, lng: 108.24 }]).couriers[0].trips.every((t) => !t.endHome), 'клиент на такси — правило не применяется');
   const p2 = plan([...pts(8, 2), maf(3)]); // 16 + 3 = 19 > 18
   ok(p2.couriers[0].trips.length === 1 && lastStop(p2) === '@mafmerlin', '16 + 3 = 19 > 18: один рейс, клиент последний');
+}
+console.log('— каждый день, независимо от порций');
+{
+  const p = plan([...pts(3, 2), maf(2)]); // 6 + 2 — меньше вместимости
+  const t = p.couriers[0].trips;
+  ok(t.length === 1 && t[0].endHome === true && lastStop(p) === '@mafmerlin', 'порций ≤ 18: клиент последний, финиш у дома');
+  ok(plan(pts(5, 2)).couriers[0].trips.every((x) => x.closed && !x.endHome), 'нет ни ника, ни места из списка — обычный маршрут с возвратом');
+  const only = plan([maf(2)]);
+  ok(only.couriers[0].trips.length === 1 && only.couriers[0].trips[0].endHome === true, 'только клиент из списка — кухня → он → дом');
+}
+console.log('— места (отели) по радиусу');
+{
+  const gb = { lat: 16.097833, lng: 108.2244123 };
+  const extra = { home_route_points: 'Wyndham Danang Golden Bay — 16.097833, 108.2244123' };
+  const near: D = { n: 'gb1', nick: '@guest1', qty: 1, lat: gb.lat + 0.0005, lng: gb.lng }; // ~55 м
+  const near2: D = { n: 'gb2', nick: '@guest2', qty: 1, lat: gb.lat, lng: gb.lng - 0.0006 }; // ~64 м
+  const far: D = { n: 'x', nick: '@far', qty: 1, lat: gb.lat + 0.0015, lng: gb.lng }; // ~167 м
+  const p = plan([...pts(4, 2), near, near2, far, maf(2)], extra);
+  const st = p.couriers[0].trips.at(-1)!.stops.map((s) => s.stop.items[0].nick);
+  ok(['@guest1', '@guest2', '@mafmerlin'].every((n) => st.slice(-3).includes(n)), `оба гостя отеля (≤ 100 м) и клиент — в конце: ${st.slice(-3).join(', ')}`);
+  ok(st.slice(-3).every((n) => n !== '@far'), 'точка в ~170 м от отеля — не в конце');
+  ok(plan([...pts(4, 2), near], { ...extra, home_route_radius_m: '40' }).couriers[0].trips.every((t) => !t.endHome), 'радиус 40 м — гость в 55 м не попадает');
+  const ord = plan([...pts(4, 2), near, maf(2)], extra).couriers[0].trips.at(-1)!.stops.map((s) => s.stop.items[0].nick).slice(-2);
+  // дом (16.03, 108.21) ближе к mafmerlin (16.08), чем к отелю (16.0978): по пути к дому — сначала отель
+  ok(ord[0] === '@guest1' && ord[1] === '@mafmerlin', `порядок по пути к дому: ${ord.join(' → ')}`);
+}
+console.log('— лимит без ящика');
+{
+  const p = plan([...pts(8, 2), maf(6)]); // 16 в рейсах + 6 у клиента: 4 без ящика, 2 в ящике
+  const tr = p.couriers[0].trips;
+  ok(lastStop(p) === '@mafmerlin' && tr.at(-1)!.endHome === true, 'клиент с 6 > 4 порциями всё равно в конце');
+  ok(tr.every((t) => !t.overCapacity), `лишние 2 порции — в ящике, рейсы не переполнены (рейсов: ${tr.length}, порций: ${tr.map((t) => t.portions).join('+')})`);
+  ok(tr.at(-1)!.portions - 6 + 2 <= 18, 'в ящике последнего рейса ≤ 18');
 }
 console.log('— больше одного рейса');
 {

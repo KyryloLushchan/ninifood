@@ -15,13 +15,18 @@ export interface TripSettings {
   deadlineMin: number;
   /** Пауза между рейсами (перезагрузка на кухне), мин. */
   gapMin: number;
-  /** «По дороге домой»: дом курьера (settings.courier_home_lat/lng), ники клиентов (settings.home_route_nicks) и лимит порций без ящика (settings.home_route_max). */
+  /**
+   * «По дороге домой»: дом курьера (settings.courier_home_lat/lng), ники клиентов (settings.home_route_nicks), точки-места (отели;
+   * settings.home_route_points, радиус settings.home_route_radius_m) и лимит порций без ящика (settings.home_route_max).
+   */
   home: LatLng | null;
   homeNicks: string[];
+  homePoints: LatLng[];
+  homeRadiusM: number;
   homeMax: number;
 }
 
-export const DEFAULT_TRIP_SETTINGS: TripSettings = { capacity: 18, speedKmh: 25, stopMin: 4, roadFactor: 1.3, departMin: 13 * 60, deadlineMin: 16 * 60, gapMin: 10, home: null, homeNicks: [], homeMax: 4 };
+export const DEFAULT_TRIP_SETTINGS: TripSettings = { capacity: 18, speedKmh: 25, stopMin: 4, roadFactor: 1.3, departMin: 13 * 60, deadlineMin: 16 * 60, gapMin: 10, home: null, homeNicks: [], homePoints: [], homeRadiusM: 100, homeMax: 4 };
 
 /** Зона FPT City: доставки с координатами внутри (по прямой от центра, км) — всегда «Такси», в рейсы и км не входят. */
 export const FPT_ZONE = { lat: 15.9824019, lng: 108.2603871, radiusKm: 3 };
@@ -49,8 +54,23 @@ export function parseTripSettings(s: Record<string, string | undefined>): TripSe
     gapMin: num(s.trip_gap_min, d.gapMin, 0, 120),
     home: homePoint(s.courier_home_lat, s.courier_home_lng),
     homeNicks: [...new Set((s.home_route_nicks ?? '').split(/[\s,;]+/).map(normNick).filter(Boolean))],
+    homePoints: parsePoints(s.home_route_points),
+    homeRadiusM: Math.round(num(s.home_route_radius_m, d.homeRadiusM, 10, 1000)),
     homeMax: Math.round(num(s.home_route_max, d.homeMax, 1, 50)),
   };
+}
+
+/** Точки «по дороге домой»: по одной на строку (или через «;»), в конце строки «широта, долгота»; текст перед ними — подпись (например, название отеля). */
+export function parsePoints(v: string | undefined): LatLng[] {
+  const out: LatLng[] = [];
+  for (const line of (v ?? '').split(/[\n;]+/)) {
+    const m = /(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(line.trim());
+    if (!m) continue;
+    const lat = Number(m[1]);
+    const lng = Number(m[2]);
+    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) out.push({ lat, lng });
+  }
+  return out;
 }
 
 /** Ник Telegram для сравнения: нижний регистр, без @, t.me/ и пробелов. */
@@ -584,15 +604,47 @@ function planTwo<T>(c: Ctx<T>): CourierTrips<T>[] {
 }
 
 /**
- * «По дороге домой»: точка клиента из settings.home_route_nicks едет без ящика, если у курьера один, порций за день больше вместимости
- * рейса и у точки ≤ home_route_max порций. Возвращает индекс точки или -1 (правило не применяется).
+ * «По дороге домой» (каждый день, если курьер один и задан дом курьера): точки клиентов из settings.home_route_nicks и точки
+ * в радиусе home_route_radius_m от мест из home_route_points (отели). Возвращает их индексы; пусто — обычный маршрут.
  */
-function homeStopIndex<T>(c: Ctx<T>, a: TripAccess<T>, couriers: 1 | 2): number {
+function homeTail<T>(c: Ctx<T>, a: TripAccess<T>, couriers: 1 | 2): number[] {
   const st = c.st;
-  if (couriers !== 1 || !st.home || !st.homeNicks.length || !a.nick || c.stops.length < 2) return -1;
-  const P = c.stops.reduce((s, x) => s + x.portions, 0);
-  if (P <= st.capacity) return -1;
-  return c.stops.findIndex((s) => s.items.length > 0 && s.portions <= st.homeMax && s.items.every((x) => st.homeNicks.includes(normNick(a.nick!(x)))));
+  if (couriers !== 1 || !st.home || (!st.homeNicks.length && !st.homePoints.length)) return [];
+  const r = st.homeRadiusM / 1000;
+  return [...c.stops.keys()].filter((i) => {
+    const s = c.stops[i];
+    if (!s.items.length) return false;
+    if (st.homePoints.some((p) => hav(p, s) <= r + 1e-9)) return true;
+    return !!a.nick && st.homeNicks.length > 0 && s.items.every((x) => st.homeNicks.includes(normNick(a.nick!(x))));
+  });
+}
+
+/** Порции «по дороге домой», которые не помещаются в лимит без ящика (home_route_max), — едут в ящике (место в рейсе), но остаются в конце маршрута. */
+const tailBoxed = <T>(c: Ctx<T>, tail: number[]) => Math.max(0, tail.reduce((s, i) => s + c.stops[i].portions, 0) - c.st.homeMax);
+
+/** Порядок последнего рейса: точки рейса (body) → точки «по дороге домой» (tail) → дом; кратчайший по км. */
+function homeOrder<T>(c: Ctx<T>, body: number[], tail: number[], home: LatLng): number[] {
+  const perms: number[][] =
+    tail.length <= 6 ? permutations(tail.length).map((p) => p.map((k) => tail[k])) : [[...tail].sort((x, y) => hav(c.stops[y], home) - hav(c.stops[x], home))];
+  const heads = new Map<number, number[]>();
+  let best: number[] = [];
+  let bestKm = Infinity;
+  for (const p of perms) {
+    if (!heads.has(p[0])) heads.set(p[0], body.length ? pathTo(c, body, p[0]) : []);
+    const ord = [...heads.get(p[0])!, ...p];
+    let km = 0;
+    let prev: LatLng = c.kitchen;
+    for (const i of ord) {
+      km += c.km(prev, c.stops[i]);
+      prev = c.stops[i];
+    }
+    km += c.km(prev, home);
+    if (km < bestKm - 1e-9) {
+      bestKm = km;
+      best = ord;
+    }
+  }
+  return best;
 }
 
 /** Порядок точек кухня → idx → h (h — последняя), кратчайший путь: до 11 точек точно, иначе nearest neighbor + 2-opt. */
@@ -675,12 +727,16 @@ function pathTo<T>(c: Ctx<T>, idx: number[], h: number): number[] {
   return order;
 }
 
-/** Последний рейс курьера + точка h последней, дальше — дом курьера (без возврата на кухню). Порции h в вместимость не входят. */
-function withHome<T>(c: Ctx<T>, cr: CourierTrips<T>, h: number, home: LatLng): CourierTrips<T> {
-  const trips = [...cr.trips];
-  const li = trips.length - 1;
-  const last = trips[li];
-  const order = [...pathTo(c, last.stops.map((s) => c.stops.indexOf(s.stop)), h), h];
+/**
+ * Последний рейс курьера + точки «по дороге домой» в конце (порядок по пути к дому), дальше — дом курьера (без возврата на кухню).
+ * В вместимость рейса входят только порции сверх home_route_max (ящик). Рейсов нет (все точки «по дороге домой») — один рейс кухня → точки → дом.
+ */
+function withHome<T>(c: Ctx<T>, cr: CourierTrips<T> | null, tail: number[], home: LatLng): CourierTrips<T> {
+  const trips = cr ? [...cr.trips] : [];
+  const last = trips.at(-1);
+  const body = last ? last.stops.map((s) => c.stops.indexOf(s.stop)) : [];
+  const startMin = last ? last.startMin : c.st.departMin;
+  const order = homeOrder(c, body, tail, home);
   let t = 0;
   let km = 0;
   let prev: LatLng = c.kitchen;
@@ -689,25 +745,27 @@ function withHome<T>(c: Ctx<T>, cr: CourierTrips<T>, h: number, home: LatLng): C
     const s = c.stops[i];
     t += c.drive(prev, s);
     km += c.km(prev, s);
-    stops.push({ stop: s, key: stopKey(s), arriveMin: last.startMin + t });
+    stops.push({ stop: s, key: stopKey(s), arriveMin: startMin + t });
     t += c.st.stopMin;
     prev = s;
   }
   t += c.drive(prev, home);
   km += c.km(prev, home);
-  const ordered = order.map((i) => c.stops[i]);
-  trips[li] = {
+  const bodyP = last ? last.portions : 0;
+  const trip: Trip<T> = {
     stops,
-    portions: last.portions + c.stops[h].portions,
+    portions: bodyP + tail.reduce((s, i) => s + c.stops[i].portions, 0),
     km,
-    startMin: last.startMin,
-    endMin: last.startMin + t,
+    startMin,
+    endMin: startMin + t,
     closed: false,
     endHome: true,
-    overCapacity: last.portions > c.st.capacity,
-    links: directionsLinks(c.kitchen, [...ordered, home]),
+    overCapacity: bodyP + tailBoxed(c, tail) > c.st.capacity,
+    links: directionsLinks(c.kitchen, [...order.map((i) => c.stops[i]), home]),
   };
-  return summarize(c, trips, cr.candidates);
+  if (last) trips[trips.length - 1] = trip;
+  else trips.push(trip);
+  return summarize(c, trips, cr?.candidates ?? 1);
 }
 
 /**
@@ -721,22 +779,31 @@ export function planDay<T>(all: T[], a: TripAccess<T>, kitchen: LatLng, couriers
   const { stops, noPoint } = groupStops(items, a);
   if (!stops.length) return { couriers: [], noPoint, taxi, manual: false };
   const c = new Ctx(stops, kitchen, st);
-  // «По дороге домой» (1 курьер): точка h не входит в рейсы по вместимости, затем ставится последней в последний рейс, финиш — дом курьера
+  // «По дороге домой» (1 курьер): точки tail не входят в рейсы по вместимости (кроме порций сверх лимита без ящика), затем ставятся в конец последнего рейса, финиш — дом курьера
   const manualHome = overrideApplies(stops, override, couriers) && Object.values(override.assign).some((x) => x.h === true || typeof x.s === 'number');
   // ручной порядок / «по дороге домой» на день заменяют автоматическое правило «по дороге домой»
-  const h = manualHome ? -1 : homeStopIndex(c, a, couriers);
-  const home = (cr: CourierTrips<T> | null) => (cr && h >= 0 ? withHome(c, cr, h, st.home!) : cr);
+  const tail = manualHome ? [] : homeTail(c, a, couriers);
+  const home = (cr: CourierTrips<T> | null) => (tail.length ? withHome(c, cr, tail, st.home!) : cr);
   if (overrideApplies(stops, override, couriers)) {
     const asg = assignmentFor(c, override);
     const out: CourierTrips<T>[] = [];
     for (let ci = 1; ci <= couriers; ci++) {
-      const sub = stops.map((_, i) => i).filter((i) => i !== h && Math.min(couriers, Math.max(1, asg[i].c)) === ci);
+      const sub = stops.map((_, i) => i).filter((i) => !tail.includes(i) && Math.min(couriers, Math.max(1, asg[i].c)) === ci);
       const r = home(planManual(c, sub, asg, st.home));
       if (r) out.push(r);
     }
     return { couriers: out, noPoint, taxi, manual: true };
   }
-  if (couriers === 1 || stops.length < 2) return { couriers: [home(planCourier(c, c.sorted.filter((i) => i !== h)))!], noPoint, taxi, manual: false };
+  if (couriers === 1 || stops.length < 2) {
+    const body = c.sorted.filter((i) => !tail.includes(i));
+    let cr = planCourier(c, body);
+    // порции «по дороге домой» сверх лимита едут в ящике последнего рейса: не помещаются — рейсы по меньшей вместимости
+    const boxed = tail.length ? tailBoxed(c, tail) : 0;
+    if (cr && boxed > 0 && cr.trips.at(-1)!.portions + boxed > st.capacity && st.capacity - boxed >= 1) {
+      cr = planCourier(new Ctx(stops, kitchen, { ...st, capacity: st.capacity - boxed }), body) ?? cr;
+    }
+    return { couriers: [home(cr)!], noPoint, taxi, manual: false };
+  }
   return { couriers: planTwo(c), noPoint, taxi, manual: false };
 }
 
