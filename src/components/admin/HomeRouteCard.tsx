@@ -4,16 +4,16 @@ import { useEffect, useState } from 'react';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '@/config/supabase';
 import { adminDb } from '@/lib/admin/client';
 import { ruError } from '@/lib/admin/errors';
-import { normNick } from '@/lib/admin/trips';
+import { normNick, parsePoints } from '@/lib/admin/trips';
 import { Btn, Card, Err, Label, inputCls } from './ui';
 import { useReadOnly } from './role';
 
-const KEYS = ['courier_home_lat', 'courier_home_lng', 'home_route_nicks', 'home_route_max'] as const;
+const KEYS = ['courier_home_lat', 'courier_home_lng', 'home_route_nicks', 'home_route_max', 'home_route_points', 'home_route_radius_m'] as const;
 
 /**
- * Настройки → «По дороге домой»: дом курьера (точка), ники клиентов и лимит порций без ящика.
- * Если порций за день больше вместимости рейса, заказ такого клиента (≤ лимита порций) не занимает место в ящике, идёт последней точкой,
- * и маршрут заканчивается у дома курьера (км до дома — вместо возврата на кухню, по ним ЗП). Только при одном курьере.
+ * Настройки → «По дороге домой»: дом курьера (точка), ники клиентов, места (отели) с радиусом и лимит порций без ящика.
+ * Каждый день при одном курьере: точки таких клиентов и заказы в радиусе от мест идут в конце маршрута по пути к дому, маршрут заканчивается
+ * у дома курьера (км до дома — вместо возврата на кухню). Без ящика — до лимита порций, лишние едут в ящике (тоже в конце). Нет таких точек — обычный маршрут.
  */
 export function HomeRouteCard() {
   const readOnly = useReadOnly();
@@ -26,7 +26,7 @@ export function HomeRouteCard() {
   useEffect(() => {
     adminDb.from('settings').select('key, value').in('key', [...KEYS]).then(({ data, error }) => {
       if (error) setError(ruError(error.message));
-      else setV({ home_route_max: '4', ...Object.fromEntries((data ?? []).map((r) => [r.key, r.value])) });
+      else setV({ home_route_max: '4', home_route_radius_m: '100', ...Object.fromEntries((data ?? []).map((r) => [r.key, r.value])) });
     });
   }, []);
 
@@ -65,6 +65,10 @@ export function HomeRouteCard() {
     if (nicks.some((n) => !/^[a-z0-9_]{4,32}$/.test(n))) return setError('Проверьте ники: латиница, цифры и «_», через запятую.');
     const max = Number((v.home_route_max ?? '').trim());
     if (!Number.isInteger(max) || max < 1 || max > 50) return setError('Лимит порций без ящика — целое число 1–50.');
+    const lines = (v.home_route_points ?? '').split(/[\n;]+/).map((x) => x.trim()).filter(Boolean);
+    if (lines.some((x) => parsePoints(x).length !== 1)) return setError('Проверьте места: по одному на строку, в конце строки «широта, долгота».');
+    const radius = Number((v.home_route_radius_m ?? '').trim());
+    if (!Number.isInteger(radius) || radius < 10 || radius > 1000) return setError('Радиус места — целое число 10–1000 м.');
     const lat = (v.courier_home_lat ?? '').trim();
     const lng = (v.courier_home_lng ?? '').trim();
     if ((lat || lng) && !hasPoint) return setError('Проверьте координаты дома курьера.');
@@ -75,6 +79,8 @@ export function HomeRouteCard() {
         { key: 'courier_home_lng', value: lng, is_public: false },
         { key: 'home_route_nicks', value: nicks.join(','), is_public: false },
         { key: 'home_route_max', value: String(max), is_public: false },
+        { key: 'home_route_points', value: lines.join('\n'), is_public: false },
+        { key: 'home_route_radius_m', value: String(radius), is_public: false },
       ],
       { onConflict: 'key' },
     );
@@ -90,8 +96,9 @@ export function HomeRouteCard() {
     <Card className="flex flex-col gap-3">
       <div className="text-[17px] font-extrabold">По дороге домой</div>
       <div className="text-xs text-ink-muted">
-        Если порций за день больше «Порций за рейс», заказ клиента из списка (не больше лимита порций) едет без ящика: не занимает место в рейсе, ставится последней точкой, и маршрут
-        заканчивается у дома курьера (км до дома считаются вместо возврата на кухню, по ним ЗП). Порций не больше вместимости — обычный маршрут. Только при одном курьере.
+        Каждый день: заказы клиентов из списка и все заказы рядом с местами из списка (в пределах радиуса) идут в конце маршрута, по пути к дому курьера, и маршрут
+        заканчивается у дома (км до дома — вместо возврата на кухню). Без ящика курьер везёт не больше лимита порций, лишние едут в ящике (тоже в конце). Таких заказов нет —
+        обычный маршрут с возвратом на кухню. Только при одном курьере; ручное распределение на день важнее.
       </div>
       <div>
         <Label>Дом курьера: ссылка Google Maps или «широта, долгота»</Label>
@@ -114,6 +121,14 @@ export function HomeRouteCard() {
       <div>
         <Label>Ники клиентов (через запятую, без @)</Label>
         <input className={inputCls} disabled={readOnly} value={v.home_route_nicks ?? ''} onChange={(e) => setV({ ...v, home_route_nicks: e.target.value })} />
+      </div>
+      <div>
+        <Label>Места (отели): по одному на строку, в конце «широта, долгота»</Label>
+        <textarea className={inputCls} rows={3} disabled={readOnly} value={v.home_route_points ?? ''} onChange={(e) => setV({ ...v, home_route_points: e.target.value })} placeholder="Wyndham Danang Golden Bay — 16.097833, 108.2244123" />
+      </div>
+      <div>
+        <Label>Радиус места, м</Label>
+        <input className={inputCls} disabled={readOnly} inputMode="numeric" value={v.home_route_radius_m ?? ''} onChange={(e) => setV({ ...v, home_route_radius_m: e.target.value.replace(/\D/g, '') })} />
       </div>
       <div>
         <Label>Без ящика курьер берёт не больше, порций</Label>
