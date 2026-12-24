@@ -492,6 +492,3 @@ verify_jwt = false
 
 [functions.stock-product]
 verify_jwt = false
-
-[functions.tmp-bot-check]
-verify_jwt = false
