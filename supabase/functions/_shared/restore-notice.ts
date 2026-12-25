@@ -1,6 +1,6 @@
 import { nowDanang } from './dates.ts';
 import { dict } from './order-i18n.ts';
-import { buildOrderText, getDeliveryHours, keyboardConfirmed, type OrderRow } from './order-text.ts';
+import { buildOrderText, getDeliveryHours, keyboardConfirmed, statusBy, type OrderRow } from './order-text.ts';
 import { esc, tg } from './telegram.ts';
 
 /**
@@ -11,7 +11,7 @@ export async function notifyRestored(db: any, orderNumber: string, by: string): 
   const { data: order } = await db.from('orders').select('*').eq('order_number', orderNumber).maybeSingle();
   if (!order) return 'failed';
   const { data: days } = await db.from('order_days').select('delivery_date, qty').eq('order_id', order.id);
-  const line = `${dict(order.lang).restored} — @${esc(by)}, ${nowDanang()}`;
+  const line = `${dict(order.lang).restored} — ${statusBy(by)}, ${nowDanang()}`;
   const chat = Deno.env.get('ORDERS_CHAT_ID')!;
   let ok = true;
   if (order.tg_message_id) {
