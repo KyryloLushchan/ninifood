@@ -14,7 +14,7 @@ import { statusView } from './view.ts';
  * Тело: {order: "NF-1186", note?: "дни 12.12 → 18.12"} — note (≤ 300) даёт ответ под сообщением «✏️ Изменено: …».
  * Доступ: x-cron-secret = CRON_SECRET или JWT админа (viewer и остальные — 403). verify_jwt = false (config.toml).
  * Нет сообщения (tg_message_id пусто) — ничего не правит (`no_message`; досылает tg-resend).
- * kitchen (необязательно): {date: "2026-12-12", changes: ["@ник −2 порц. (…)"]} — после итога кухне (сегодня, с 09:00) шлёт в Ops
+ * kitchen (необязательно): {date: "2026-12-12", changes: ["@ник −2 порц. (…)"]} — после итога кухне (сегодня, с 07:30) шлёт в Ops
  * «⚠️ Изменение после итога» + новый итог (тот же подсчёт, что change-portions: new + confirmed + delivered + доп. порции); иначе `skipped`.
  */
 Deno.serve(async (req) => {

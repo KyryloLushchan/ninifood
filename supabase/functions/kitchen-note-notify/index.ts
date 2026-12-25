@@ -7,8 +7,8 @@ import { esc, tg } from '../_shared/telegram.ts';
 import { errMsg } from '../_shared/redact.ts';
 
 /**
- * Админка: постоянный комментарий клиента добавлен/изменён. Итоговый отчёт «Порции на …» за сегодня уходит в 09:00 (Дананг) и сам включает пометки,
- * поэтому до 09:00 ничего не шлём (`before_final`); после 09:00, если у клиента СЕГОДНЯ есть доставка — шлём пометку отдельным сообщением в NiniFood Ops (KITCHEN_CHAT_ID).
+ * Админка: постоянный комментарий клиента добавлен/изменён. Итоговый отчёт «Порции на …» за сегодня уходит в 07:30 (Дананг) и сам включает пометки,
+ * поэтому до 07:30 ничего не шлём (`before_final`); после 07:30, если у клиента СЕГОДНЯ есть доставка — шлём пометку отдельным сообщением в NiniFood Ops (KITCHEN_CHAT_ID).
  * Тело: { order_id }. Доступ: только админ (JWT). Нет доставки сегодня / воскресенье / нет комментария — ничего не отправляется.
  */
 Deno.serve(async (req) => {
@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
 
   const date = todayISO();
   if (isSunday(date)) return json({ ok: true, skipped: 'sunday' });
-  if (todayOrderable()) return json({ ok: true, skipped: 'before_final' }); // итог в 09:00 заберёт пометку сам
+  if (todayOrderable()) return json({ ok: true, skipped: 'before_final' }); // итог в 07:30 заберёт пометку сам
   const chat = Deno.env.get('KITCHEN_CHAT_ID') ?? '';
   if (!chat) return json({ ok: false, code: 'kitchen_chat_missing' }, 500);
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });

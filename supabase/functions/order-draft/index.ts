@@ -125,7 +125,7 @@ Deno.serve(async (req) => {
   if (!address) return json({ ok: false, code: 'address_required' }, 400);
   if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return json({ ok: false, code: 'bad_portions' }, 400);
 
-  // Окно: с сегодняшнего дня до 09:00 по Дананг-времени, после — с завтра (черновик — без входа, VIP не различаем; точную проверку по правам делает send-order).
+  // Окно: с сегодняшнего дня до 07:30 по Дананг-времени, после — с завтра (черновик — без входа, VIP не различаем; точную проверку по правам делает send-order).
   const today = todayISO();
   const closed = await loadClosedDays(db);
   const lastDay = await loadLastDay(db);

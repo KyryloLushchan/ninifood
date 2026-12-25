@@ -86,9 +86,9 @@ interface AppValue {
   discount: number;
   /** VIP (только для показа календаря; право на сегодняшний день проверяет send-order по JWT). */
   isVip: boolean;
-  /** Сегодняшний день доступен для заказа: до 09:00 по Дананг-времени (или VIP). Дальше сегодня — серая ячейка. */
+  /** Сегодняшний день доступен для заказа: до 07:30 по Дананг-времени (или VIP). Дальше сегодня — серая ячейка. */
   todayOpen: boolean;
-  /** Для заголовка Главной: сейчас до 09:00 (Дананг) и сегодня рабочий день (не Вс, не закрытый, не позже последнего дня). VIP не учитывается. */
+  /** Для заголовка Главной: сейчас до 07:30 (Дананг) и сегодня рабочий день (не Вс, не закрытый, не позже последнего дня). VIP не учитывается. */
   todayBeforeCutoff: boolean;
   /** Открыть экран входа/регистрации; после успеха или «назад» вернёмся на текущий экран. */
   openAuth: () => void;
@@ -183,7 +183,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [phoneKept, setPhoneKept] = useState(false);
   const [screen, setScreen] = useState<Screen>('home');
   const [today, setToday] = useState<string | null>(null);
-  const [cutoffOpen, setCutoffOpen] = useState(() => todayOrderable()); // до 09:00 (Дананг) сегодня можно заказать; проверяется раз в 30 с
+  const [cutoffOpen, setCutoffOpen] = useState(() => todayOrderable()); // до 07:30 (Дананг) сегодня можно заказать; проверяется раз в 30 с
   const [menu, setMenu] = useState<Menu>({});
   const [menuLoaded, setMenuLoaded] = useState(false);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
@@ -289,7 +289,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const q = new URLSearchParams(window.location.search);
     const snap = q.has('d') || q.has('r') || window.location.hash === '#subscription' ? null : loadOrderState();
     if (snap) {
-      const firstDay = addDays(todayISO(), todayOrderable() ? 0 : 1); // до 09:00 сегодня ещё можно
+      const firstDay = addDays(todayISO(), todayOrderable() ? 0 : 1); // до 07:30 сегодня ещё можно
       const keep = (xs: string[]) => xs.filter((x) => x >= firstDay && !isSunday(x)); // прошедшие дни убираем
       const once = keep(snap.onceDays);
       const sub = snap.subDays ? keep(snap.subDays) : null;
@@ -416,7 +416,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Доступные дни — по календарю (не сегодня, не воскресенье), независимо от наличия меню.
   const lastDay = siteSettings.lastDeliveryDate; // «Последний день доставки» (админка → Настройки): дни позже не показываем
-  const todayOpen = isVip || cutoffOpen; // сегодня доступно: VIP всегда, остальные — до 09:00 по Дананг-времени
+  const todayOpen = isVip || cutoffOpen; // сегодня доступно: VIP всегда, остальные — до 07:30 по Дананг-времени
   const closedKey = siteSettings.closedDays.join(',');
   const closed = useMemo(() => new Set(closedKey ? closedKey.split(',') : []), [closedKey]); // «Закрытые дни»
   const closedInWindow = useMemo(() => {
