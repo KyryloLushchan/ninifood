@@ -1,5 +1,5 @@
 // Проверка сообщения повару (продукты на день) без БД и Telegram: node --experimental-strip-types tools/kitchen-ingredients-check/check.mts
-import { buildIngredientsMessage, cabbageReminder, fmtAmount, type KitchenProduct, type KitchenRecipe } from '../../supabase/functions/_shared/kitchen-ingredients.ts';
+import { buildIngredientsMessage, fmtAmount, type KitchenProduct, type KitchenRecipe } from '../../supabase/functions/_shared/kitchen-ingredients.ts';
 
 let fails = 0;
 const ok = (c: boolean, msg: string) => { if (!c) { fails++; console.log('  ❌', msg); } else console.log('  ✅', msg); };
@@ -31,9 +31,6 @@ ok(L.includes('Khoai tây (Картофель) — 900 g') && L.includes('Khoai 
 ok(L.includes('Trứng (Яйцо) — 9 quả') && L.includes('Muối (Соль) — 54 g'), 'яйца и соль ≥ 10 g — обычной строкой');
 ok(L.includes('Gia vị (Специи): Lá nguyệt quế (Лавровый лист) 4 g · Tiêu đen (Перец чёрный) 2 g') && L.includes('Gia vị (Специи): Tiêu đen (Перец чёрный) 9 g'), 'специи < 10 g — одной строкой в своём блюде');
 ok(buildIngredientsMessage('2026-12-19', 15, 3, recipes, products) === null, 'нет техкарт на день — сообщения нет');
-ok(cabbageReminder('2026-12-19', new Set(), null)?.includes('Thứ Tư 23.12') === true, 'суббота → напоминание про капусту на среду 23.12');
-ok(cabbageReminder('2026-12-18', new Set(), null) === null, 'не суббота — без напоминания');
-ok(cabbageReminder('2026-12-26', new Set(['2026-12-30']), null) === null && cabbageReminder('2026-12-26', new Set(), '2026-12-29') === null, 'среда закрыта или после последнего дня — без напоминания');
 const withRem = strip(buildIngredientsMessage('2026-12-18', 15, 3, recipes, products, 'REM') ?? '');
 ok(withRem.endsWith('\n\nREM'), 'напоминание в конце сообщения');
 console.log(fails ? `\n❌ ПРОВАЛОВ: ${fails}` : '\n✅ все проверки продуктов повару пройдены');

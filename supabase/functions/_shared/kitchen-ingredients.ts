@@ -1,4 +1,4 @@
-// Продукты для повара на день (группа NiniFood Ops, 00:00 вместе с предварительным «Порции на …», отдельным сообщением).
+// Продукты для повара на день (группа NiniFood Ops, 07:30 вместе с итогом «Порции на …», отдельным сообщением). Напоминания «поставить заранее» — в kitchen-prep (12:00).
 // Техкарты — таблицы `kitchen_recipes` (день недели × блюдо, состав на 1 порцию) и `kitchen_products` (названия VI/RU, единица, «специя»).
 // Чистые функции: без БД и Telegram (кроме loadKitchenRecipes).
 import { esc } from './telegram.ts';
@@ -25,7 +25,6 @@ const SPICE_LINE_BELOW = 10;
 
 const wdOf = (iso: string) => new Date(iso + 'T00:00:00Z').getUTCDay();
 const ddmm = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
-const addDays = (iso: string, n: number) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 /** Вверх (продуктов не меньше нужного); эпсилон — от ошибок дробей (0,2 × 15 = 3.0000000000000004). */
 const up = (x: number, step = 1) => Math.ceil(x / step - 1e-9) * step;
 /** Обычное округление до 0,1, всегда с одним знаком: 1,008 → «1,0»; 1,206 → «1,2»; 1,25 → «1,3». */
@@ -40,14 +39,6 @@ export function fmtAmount(total: number, unit: KitchenProduct['unit']): string {
   const big = unit === 'g' ? 'kg' : 'l';
   const g = up(total);
   return g >= 1000 ? `${dec1(g / 1000)} ${big}` : `${g} ${unit}`;
-}
-
-/** Суббота: напомнить поставить квашеную капусту на ближайшую среду (готовится 4–5 дней), если среда рабочая. */
-export function cabbageReminder(date: string, closed: Set<string>, lastDay: string | null): string | null {
-  if (wdOf(date) !== 6) return null;
-  const wed = addDays(date, 4);
-  if (closed.has(wed) || (lastDay && wed > lastDay)) return null;
-  return `⏰ Hôm nay muối bắp cải cho Thứ Tư ${ddmm(wed)} (Сегодня поставить квашеную капусту на среду ${ddmm(wed)})`;
 }
 
 /**
@@ -66,24 +57,28 @@ export function buildIngredientsMessage(
   const day = recipes.filter((r) => r.weekday === wd).sort((a, b) => a.position - b.position);
   if (!day.length) return null;
   const n = portions + extra;
-  const byKey = new Map(products.map((p) => [p.key, p]));
   const lines = [`🍲 <b>${WD_VI[wd]} ${ddmm(date)} — ${n} suất</b> (${WD_RU[wd]} — ${n} порций: ${portions} + ${extra})`];
-  for (const r of day) {
-    lines.push('', `<b>${esc(r.name_vi)}</b> (${esc(r.name_ru)}):`);
-    const spices: string[] = [];
-    for (const it of r.items ?? []) {
-      const q = Number(it?.q);
-      if (!Number.isFinite(q) || q <= 0) continue;
-      const p = byKey.get(it.p) ?? { key: it.p, name_vi: it.p, name_ru: '?', unit: 'g' as const, spice: false };
-      const total = q * n;
-      const name = `${esc(p.name_vi)} (${esc(p.name_ru)})`;
-      if (p.spice && p.unit === 'g' && up(total) < SPICE_LINE_BELOW) spices.push(`${name} ${fmtAmount(total, p.unit)}`);
-      else lines.push(`${name} — ${fmtAmount(total, p.unit)}`);
-    }
-    if (spices.length) lines.push(`Gia vị (Специи): ${spices.join(' · ')}`);
-  }
+  for (const r of day) lines.push('', `<b>${esc(r.name_vi)}</b> (${esc(r.name_ru)}):`, ...dishLines(r, n, products));
   if (reminder) lines.push('', reminder);
   return lines.join('\n');
+}
+
+/** Продукты одного блюда на n порций: «Название (RU) — количество», специи < 10 g — одной строкой «Gia vị (Специи): …». */
+export function dishLines(r: KitchenRecipe, n: number, products: KitchenProduct[]): string[] {
+  const byKey = new Map(products.map((p) => [p.key, p]));
+  const lines: string[] = [];
+  const spices: string[] = [];
+  for (const it of r.items ?? []) {
+    const q = Number(it?.q);
+    if (!Number.isFinite(q) || q <= 0) continue;
+    const p = byKey.get(it.p) ?? { key: it.p, name_vi: it.p, name_ru: '?', unit: 'g' as const, spice: false };
+    const total = q * n;
+    const name = `${esc(p.name_vi)} (${esc(p.name_ru)})`;
+    if (p.spice && p.unit === 'g' && up(total) < SPICE_LINE_BELOW) spices.push(`${name} ${fmtAmount(total, p.unit)}`);
+    else lines.push(`${name} — ${fmtAmount(total, p.unit)}`);
+  }
+  if (spices.length) lines.push(`Gia vị (Специи): ${spices.join(' · ')}`);
+  return lines;
 }
 
 /** Техкарты и продукты из базы (service role). Ошибка — null (сообщение повару просто не уйдёт, отчёт кухне не страдает). */

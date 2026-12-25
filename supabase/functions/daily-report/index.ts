@@ -10,9 +10,8 @@ import { isSunday, todayISO, todayOrderable } from '../_shared/dates.ts';
 import { safeEqual } from '../_shared/security.ts';
 import { chatHint, esc, tg } from '../_shared/telegram.ts';
 import { errMsg } from '../_shared/redact.ts';
-import { buildIngredientsMessage, cabbageReminder, loadKitchenRecipes } from '../_shared/kitchen-ingredients.ts';
+import { buildIngredientsMessage, loadKitchenRecipes } from '../_shared/kitchen-ingredients.ts';
 import { loadClosedDays } from '../_shared/closed-days.ts';
-import { loadLastDay } from '../_shared/last-day.ts';
 
 /** Запас порций сверх заказов по умолчанию (повар готовит заказанное + это количество); настройка `extra_portions` (Настройки → Курьеры) важнее. */
 const DEFAULT_EXTRA_PORTIONS = 2;
@@ -138,9 +137,9 @@ Deno.serve(async (req) => {
     const ingredientsText = async (): Promise<string | null> => {
       if (stageKind !== 'final') return null;
       try {
-        const [closed, lastDay, kr] = await Promise.all([loadClosedDays(db), loadLastDay(db), loadKitchenRecipes(db)]);
+        const [closed, kr] = await Promise.all([loadClosedDays(db), loadKitchenRecipes(db)]);
         if (!kr || closed.has(date)) return null;
-        return buildIngredientsMessage(date, portions, EXTRA_PORTIONS, kr.recipes, kr.products, cabbageReminder(date, closed, lastDay));
+        return buildIngredientsMessage(date, portions, EXTRA_PORTIONS, kr.recipes, kr.products);
       } catch (e) {
         console.error('daily-report ingredients failed:', errMsg(e));
         return null;

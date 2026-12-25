@@ -492,3 +492,6 @@ verify_jwt = false
 
 [functions.stock-product]
 verify_jwt = false
+
+[functions.kitchen-prep]
+verify_jwt = false
