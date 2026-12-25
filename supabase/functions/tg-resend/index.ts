@@ -5,7 +5,7 @@ import { safeEqual } from '../_shared/security.ts';
 import { tg } from '../_shared/telegram.ts';
 import { nowDanang } from '../_shared/dates.ts';
 import { statusLabel } from '../_shared/order-i18n.ts';
-import { buildOrderText, getDeliveryHours, keyboardConfirmed, keyboardNew, plainLength, type OrderRow } from '../_shared/order-text.ts';
+import { buildOrderText, getDeliveryHours, keyboardConfirmed, keyboardNew, plainLength, statusBy, type OrderRow } from '../_shared/order-text.ts';
 
 const MAX_ATTEMPTS = 5;
 const MIN_AGE_MS = 2 * 60_000; // свежий заказ ещё может досылаться самим send-order
@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
         continue;
       }
       const statusLine = o.status === 'confirmed' || o.status === 'delivered'
-        ? `${statusLabel('confirmed', o.lang)} — ${o.status_changed_by && !String(o.status_changed_by).includes('@') ? '@' + o.status_changed_by : 'админка'}, ${nowDanang(o.status_changed_at ? new Date(o.status_changed_at) : undefined)}`
+        ? `${statusLabel('confirmed', o.lang)} — ${statusBy(o.status_changed_by)}, ${nowDanang(o.status_changed_at ? new Date(o.status_changed_at) : undefined)}`
         : undefined;
       let text = buildOrderText(o as OrderRow, days, statusLine, hours);
       const reply_markup = o.status === 'new' ? keyboardNew(o.order_number) : keyboardConfirmed(o.order_number);
