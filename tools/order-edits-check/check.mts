@@ -33,8 +33,11 @@ const k = kitchenAfterFinalText('2026-12-09', ['✏️ NF-1200 · @nick: 2 → 3
 show(k);
 ok(k.includes('Изменение после итога') && k.includes('21 + 2 = 23') && k.includes('Ср 09.12'), 'итог на сегодня');
 const at = (h: number) => new Date(Date.UTC(2026, 11, 9, h - 7, 5)); // ЧЧ:05 по Данангу 09.12
-ok(!afterKitchenFinal('2026-12-09', at(8)), '08:05 — итога ещё не было (не шлём)');
-ok(afterKitchenFinal('2026-12-09', at(9)), '09:05 — после итога (шлём)');
+const atm = (h: number, m: number) => new Date(Date.UTC(2026, 11, 9, h - 7, m));
+ok(!afterKitchenFinal('2026-12-09', at(6)), '06:05 — итога ещё не было (не шлём)');
+ok(!afterKitchenFinal('2026-12-09', atm(7, 29)), '07:29 — итога ещё не было (не шлём)');
+ok(afterKitchenFinal('2026-12-09', atm(7, 30)), '07:30 — после итога (шлём)');
+ok(afterKitchenFinal('2026-12-09', at(8)), '08:05 — после итога (шлём)');
 ok(afterKitchenFinal('2026-12-09', at(18)), '18:05 — после итога (шлём)');
 ok(!afterKitchenFinal('2026-12-10', at(12)), 'завтра — не шлём (войдёт в итог)');
 ok(parseExtra('3') === 3 && parseExtra('') === 2 && parseExtra('x') === 2 && parseExtra(null) === 2 && parseExtra('51') === 2, 'доп. порции как в daily-report');

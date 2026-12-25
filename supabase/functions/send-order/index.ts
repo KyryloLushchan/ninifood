@@ -186,7 +186,7 @@ Deno.serve(async (req) => {
   if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return fail('bad_portions');
 
   const today = todayISO();
-  // Окно начинается с сегодняшнего дня до 09:00 по Дананг-времени (после — с завтра); VIP (вошёл по email из списка) — с сегодняшнего дня без ограничения по времени; воскресенье — нельзя.
+  // Окно начинается с сегодняшнего дня до 07:30 по Дананг-времени (после — с завтра); VIP (вошёл по email из списка) — с сегодняшнего дня без ограничения по времени; воскресенье — нельзя.
   const closed = await loadClosedDays(db); // «Закрытые дни»: на них заказать нельзя
   const lastDay = await loadLastDay(db); // «Последний день доставки»: дни позже него не принимаем, даже в обход сайта
   const window = Array.from({ length: WINDOW_DAYS }, (_, i) => addDays(today, i + (vip || todayOrderable() ? 0 : 1))).filter((d) => !isSunday(d) && !closed.has(d) && (!lastDay || d <= lastDay));

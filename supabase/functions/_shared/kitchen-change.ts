@@ -1,6 +1,6 @@
-// Изменение порций на СЕГОДНЯ после итогового отчёта кухне (09:00 Дананг): короткое сообщение в NiniFood Ops (KITCHEN_CHAT_ID)
+// Изменение порций на СЕГОДНЯ после итогового отчёта кухне (07:30 Дананг): короткое сообщение в NiniFood Ops (KITCHEN_CHAT_ID)
 // «⚠️ Изменение после итога» + новый итог на сегодня (тот же подсчёт, что в daily-report: new + confirmed + delivered + доп. порции).
-// До 09:00 ничего не шлём — изменения войдут в итог сами. Проверка текста: tools/order-edits-check/check.mts
+// До 07:30 ничего не шлём — изменения войдут в итог сами. Проверка текста: tools/order-edits-check/check.mts
 import { labelRu, todayISO, todayOrderable } from './dates.ts';
 import { loadDayRows } from './day-plan.ts';
 import { tg } from './telegram.ts';
@@ -13,7 +13,7 @@ export const parseExtra = (v: unknown): number => {
   return s !== '' && Number.isInteger(n) && n >= 0 && n <= 50 ? n : DEFAULT_EXTRA;
 };
 
-/** Итог кухне на эту дату уже отправлен: дата — сегодня и уже 09:00 или позже (Дананг). */
+/** Итог кухне на эту дату уже отправлен: дата — сегодня и уже 07:30 или позже (Дананг). */
 export const afterKitchenFinal = (date: string, now = new Date()) => date === todayISO(now) && !todayOrderable(now);
 
 export function kitchenAfterFinalText(date: string, changes: string[], portions: number, extra: number): string {

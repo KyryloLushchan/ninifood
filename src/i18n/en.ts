@@ -24,7 +24,7 @@ export const en: Record<TKey, string> = {
   'dish.approx': 'Values are approximate',
   'photo.hero': 'photo: 4-course lunch on a table',
   'photo.dish': 'dish photo',
-  'home.heroTitle': 'Order for today — until 9:00',
+  'home.heroTitle': 'Order for today — until 7:30',
   'home.heroTitleNext': 'Order today — we deliver tomorrow',
   'home.heroText': 'Home-style lunch of 4 dishes: soup, main, salad and dessert',
   'home.heroCta': 'Order for {day}',

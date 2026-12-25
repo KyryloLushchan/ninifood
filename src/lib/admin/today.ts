@@ -1,4 +1,4 @@
-import { hourDanang, ORDER_CUTOFF_HOUR, todayISO } from '@/lib/dates';
+import { hourDanang, todayISO, todayOrderable } from '@/lib/dates';
 import { adminDb } from './client';
 
 /** После этого часа (Дананг) сверка маршрута в группе Courier на сегодня не работает (`syncFrozen` в `_shared/dates.ts`). */
@@ -10,14 +10,14 @@ export const openDays = (o: { order_days: { delivery_date: string; delivered: bo
 
 /**
  * Предупреждения для правки, затрагивающей эти даты: сегодня после 16:00 курьер в группе изменение не увидит;
- * kitchen — правка меняет порции: сегодня после 09:00 кухня уже получила итог (в Ops уйдёт «⚠️ Изменение после итога»).
+ * kitchen — правка меняет порции: сегодня после 07:30 кухня уже получила итог (в Ops уйдёт «⚠️ Изменение после итога»).
  */
 export function todayWarnings(dates: string[], kitchen = false, now = new Date()): string[] {
   const today = todayISO(now);
   if (!dates.includes(today)) return [];
   const h = hourDanang(now);
   const out: string[] = [];
-  if (kitchen && h >= ORDER_CUTOFF_HOUR) out.push('Кухня уже получила итог на сегодня — в группу Ops уйдёт «⚠️ Изменение после итога» с новым количеством.');
+  if (kitchen && !todayOrderable(now)) out.push('Кухня уже получила итог на сегодня — в группу Ops уйдёт «⚠️ Изменение после итога» с новым количеством.');
   if (h >= COURIER_FREEZE_HOUR) out.push('Сегодня после 16:00 маршрут в группе Courier больше не обновляется — курьер этого не увидит, напишите ему сам.');
   return out;
 }

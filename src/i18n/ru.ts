@@ -26,7 +26,7 @@ export const ru = {
   'photo.hero': 'фото: обед из 4 блюд на столе',
   'photo.dish': 'фото блюда',
 
-  'home.heroTitle': 'Заказ на сегодня — до 9:00',
+  'home.heroTitle': 'Заказ на сегодня — до 7:30',
   'home.heroTitleNext': 'Закажите сегодня — привезём завтра',
   'home.heroText': 'Домашний обед из 4 блюд: суп, основное, салат и десерт',
   'home.heroCta': 'Заказать на {day}',

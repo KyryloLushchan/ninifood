@@ -84,7 +84,7 @@ function WeekGrid({ days, closedDays = [], isSelected, onToggle }: { days: strin
                 if (d && closedSet.has(d)) return <DayChip key={i} weekday={weekdayShort(d, lang)} date={ddmm(d)} selected={false} dayOff={t('calendar.closed')} onClick={() => {}} />; // «Закрытый день»: серый, не выбирается
                 if (d) return <DayChip key={i} weekday={weekdayShort(d, lang)} date={ddmm(d)} selected={isSelected(d)} onClick={() => onToggle(d)} />;
                 const iso = addDays(monday, i);
-                // Сегодня после 09:00 (Дананг) недоступно — серая ячейка (до 09:00 и у VIP — обычный день).
+                // Сегодня после 07:30 (Дананг) недоступно — серая ячейка (до 07:30 и у VIP — обычный день).
                 return iso === today && !todayOpen ? <DayChip key={i} weekday={weekdayShort(iso, lang)} date={ddmm(iso)} selected={false} dayOff={t('calendar.today')} onClick={() => {}} /> : <div key={i} />;
               })}
               <DayChip weekday={weekdayShort(sunday, lang)} date={ddmm(sunday)} selected={false} dayOff={t('calendar.dayOff')} onClick={() => {}} />

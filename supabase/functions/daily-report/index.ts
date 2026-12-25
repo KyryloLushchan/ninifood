@@ -19,8 +19,10 @@ const DEFAULT_EXTRA_PORTIONS = 2;
 
 /**
  * Два сообщения: (1) курьеру в группу Orders, (2) порции для кухни в группу NiNi Ops (KITCHEN_CHAT_ID). Тело запроса `parts`: 'courier' | 'kitchen' (по умолчанию — оба).
- * Расписание (заказы на сегодня принимаются до 09:00 Дананг): 00:00 — только кухня, `stage: 'prelim'` («(предварительно)», текст сохраняется в kitchen_prelim); 09:00 — оба сообщения + маршрут, `stage: 'final'` («(итог)», «Без изменений с 00:00», если текст не отличается от предварительного).
- * `stage` без явного значения: сегодня до 09:00 — prelim, иначе final.
+ * Расписание (заказы на сегодня принимаются до 07:30 Дананг): 00:00 — кухня, `{parts:'kitchen', stage:'prelim'}` («(предварительно)», без продуктов; текст сохраняется в kitchen_prelim);
+ * 07:30 — кухня, `{parts:'kitchen', stage:'final'}` («(итог)», «Без изменений с 00:00», если текст не отличается от предварительного) + продукты повару на итоговое количество;
+ * 09:00 — курьерский отчёт в Orders + маршрут в группу курьера, `{parts:'courier', stage:'final'}`.
+ * `stage` без явного значения: сегодня до 07:30 — prelim, иначе final.
  * Отчёт для курьера в группу Orders: доставки на дату (по умолчанию сегодня по Дананг-времени) — подтверждённые и новые (⏳), рейсы по вместимости, ручное распределение дня (route_overrides). Порции кухне — по рейсам.
  * Доступ: заголовок x-cron-secret = CRON_SECRET (pg_cron) ИЛИ JWT админа (кнопка в админке).
  * verify_jwt выключен, потому что cron не имеет JWT, — проверка здесь.
@@ -132,9 +134,9 @@ Deno.serve(async (req) => {
       unchanged = !!pre && pre.text === base;
     }
     const kitchenText = buildKitchenMessage(date, portions, EXTRA_PORTIONS, cutlery, trips, unplaced, notes, taxiQty, special, { kind: stageKind, unchanged });
-    // Продукты повару (техкарты kitchen_recipes): только этап 00:00 (prelim), отдельным сообщением после порций; закрытый день — нет. Ошибка — без сообщения.
+    // Продукты повару (техкарты kitchen_recipes): только итог 07:30 (final, cron), отдельным сообщением после порций, на итоговое количество; закрытый день — нет. Ошибка — без сообщения.
     const ingredientsText = async (): Promise<string | null> => {
-      if (stageKind !== 'prelim') return null;
+      if (stageKind !== 'final') return null;
       try {
         const [closed, lastDay, kr] = await Promise.all([loadClosedDays(db), loadLastDay(db), loadKitchenRecipes(db)]);
         if (!kr || closed.has(date)) return null;
@@ -152,7 +154,7 @@ Deno.serve(async (req) => {
       return { ok: false as const, code: 'telegram_failed' };
     }
     let ingredients: 'sent' | 'failed' | 'skipped' = 'skipped';
-    if (stageKind === 'prelim' && viaCron) {
+    if (stageKind === 'final' && viaCron) {
       const it = await ingredientsText();
       if (it) {
         let desc = '';
@@ -200,9 +202,9 @@ Deno.serve(async (req) => {
   }
   const courier = parts === 'kitchen' ? null : await sendCourier(day.rows);
   const kitchenRes = parts === 'courier' ? null : await sendKitchen(day.rows);
-  // Запуск 09:00 (cron, оба сообщения): сразу после отчёта — маршрут дня в группу курьера (точки с кнопкой «Доставлено»). Ручные кнопки админки маршрут не публикуют.
+  // Запуск 09:00 (cron, курьерский отчёт): сразу после отчёта — маршрут дня в группу курьера (точки с кнопкой «Доставлено»). Ручные кнопки админки (JWT) маршрут не публикуют.
   let route: unknown = null;
-  if (viaCron && parts === 'both' && courier?.ok && !dry) {
+  if (viaCron && parts !== 'kitchen' && courier?.ok && !dry) {
     try {
       route = await publishRoute(db, date, 'publish', warnOrders);
     } catch (e) {

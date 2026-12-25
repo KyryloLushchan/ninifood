@@ -68,7 +68,7 @@ Deno.serve(async (req) => {
     telegram = 'failed';
     console.error(`change-portions telegram failed for ${r.order_number}:`, res.description);
   }
-  // Порции на СЕГОДНЯ после итога кухне (09:00 Дананг) — короткое сообщение в Ops с новым итогом (до 09:00 войдёт в итог само).
+  // Порции на СЕГОДНЯ после итога кухне (07:30 Дананг) — короткое сообщение в Ops с новым итогом (до 07:30 войдёт в итог само).
   let kitchen: 'sent' | 'failed' | 'skipped' = 'skipped';
   const late = (r.changes ?? []).filter((c) => afterKitchenFinal(c.date));
   if (late.length) {
