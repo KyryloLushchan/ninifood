@@ -1,6 +1,6 @@
 import { nowDanang } from '../_shared/dates.ts';
 import { statusLabel } from '../_shared/order-i18n.ts';
-import { keyboardConfirmed, keyboardNew, keyboardNone } from '../_shared/order-text.ts';
+import { keyboardConfirmed, keyboardNew, keyboardNone, statusBy } from '../_shared/order-text.ts';
 
 export interface StatusInfo {
   order_number: string;
@@ -10,8 +10,6 @@ export interface StatusInfo {
   status_changed_at: string | null;
 }
 
-/** Кто сменил статус: ник Telegram → «@ник», email/пусто → «админка». */
-const who = (by: string | null) => (by && !by.includes('@') ? '@' + by : by ? by.split('@')[0] : 'админка');
 
 /**
  * Строка статуса и кнопки сообщения заказа по ТЕКУЩЕМУ статусу (как их ставят tg-webhook / tg-resend / restore-order):
@@ -20,7 +18,7 @@ const who = (by: string | null) => (by && !by.includes('@') ? '@' + by : by ? by
  */
 export function statusView(o: StatusInfo, restored: boolean) {
   const at = o.status_changed_at ? nowDanang(new Date(o.status_changed_at)) : null;
-  const line = (label: string) => `${label} — ${who(o.status_changed_by)}${at ? `, ${at}` : ''}`;
+  const line = (label: string) => `${label} — ${statusBy(o.status_changed_by)}${at ? `, ${at}` : ''}`;
   switch (o.status) {
     case 'new':
       return { line: undefined, keyboard: keyboardNew(o.order_number) };

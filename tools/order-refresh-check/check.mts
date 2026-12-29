@@ -16,10 +16,11 @@ eq('new: Подтвердить/Отклонить', cb(n), ['c:NF-1186', 'x:NF-
 const c = statusView({ ...base, status: 'confirmed' }, false);
 eq('confirmed: строка', c.line, '✅ Подтверждён — @Kiruxxxa7, 11.12 14:00');
 eq('confirmed: Отменить', cb(c), ['x:NF-1186']);
-const r = statusView({ ...base, status: 'confirmed', status_changed_by: 'lushankirill' }, true);
-eq('restored: строка', r.line?.startsWith('♻️') && r.line.includes('@lushankirill'), true);
+const r = statusView({ ...base, status: 'confirmed', status_changed_by: 'x@gmail.com' }, true);
+eq('restored админкой: «Админ»', r.line?.startsWith('♻️') && r.line.includes('— Админ,'), true);
 const e = statusView({ ...base, status: 'confirmed', status_changed_by: 'x@gmail.com' }, false);
-eq('email → часть до @', e.line?.includes('— x,'), true);
+eq('email → «Админ»', e.line, '✅ Подтверждён — Админ, 11.12 14:00');
+eq('admin / пусто → «Админ»', [statusView({ ...base, status: 'confirmed', status_changed_by: 'admin' }, false).line, statusView({ ...base, status: 'confirmed', status_changed_by: null }, false).line].every((l) => l?.includes('— Админ,')), true);
 const d = statusView({ ...base, status: 'delivered' }, false);
 eq('delivered: без кнопок', cb(d), []);
 const x = statusView({ ...base, status: 'cancelled', lang: 'ua' }, false);

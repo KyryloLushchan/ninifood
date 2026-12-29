@@ -121,3 +121,12 @@ export const keyboardConfirmed = (n: string) => ({
   inline_keyboard: [[{ text: '↩️ Отменить', callback_data: `x:${n}` }]],
 });
 export const keyboardNone = { inline_keyboard: [] as unknown[] };
+
+/**
+ * Кто сменил статус — для строки «✅ Подтверждён — …» в Orders. Ник Telegram (кнопка в Orders) → «@ник»;
+ * админка / правка из базы (email, «admin», пусто) → «Админ».
+ */
+export function statusBy(by: string | null | undefined): string {
+  const v = String(by ?? '').trim().replace(/^@/, '');
+  return v && !v.includes('@') && v !== 'admin' && /^[A-Za-z0-9_]{1,32}$/.test(v) ? '@' + v : 'Админ';
+}
