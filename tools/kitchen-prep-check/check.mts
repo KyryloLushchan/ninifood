@@ -32,5 +32,38 @@ const a = buildAheadMessage([{ item: items[3], date: '2026-12-30', orders: 1 }],
 console.log(a.split('\n').map((l) => '    ' + l).join('\n'));
 ok(a.includes('Thứ Tư 30.12 — 5 suất') && a.includes('Bắp cải trắng (Капуста) — 550 g') && a.includes('Gia vị (Специи): Đường (Сахар) 5 g'), 'за 2 дня: продукты техкарты × N');
 ok(buildAheadMessage([{ item: items[4], date: '2026-12-26', orders: 1 }], 3, recipes, products) === null, 'нет техкарты — сообщения нет');
+// вторая дата той же партией: Пн — капуста на Ср + на пятничный винегрет
+const cab: PrepItem = { ...items[3], extra_weekday: 5, extra_product: 'bap_cai_muoi', extra_yield: 120, extra_skip: ['hanh_tay', 'dau'] };
+const its2 = [cab, items[4]];
+const mon = aheadToday('2027-01-04', its2, none, null);
+ok(mon.length === 1 && mon[0].date === '2027-01-06' && mon[0].extra === '2027-01-08', 'Пн → Ср + Пт');
+const wedClosed = aheadToday('2027-01-04', its2, new Set(['2027-01-06']), null);
+ok(wedClosed.length === 1 && wedClosed[0].date === null && wedClosed[0].extra === '2027-01-08', 'Ср закрыта — только Пт');
+ok(aheadToday('2027-01-04', its2, new Set(['2027-01-08']), null)[0].extra === null, 'Пт закрыта — только Ср');
+ok(aheadToday('2027-01-04', its2, new Set(['2027-01-06', '2027-01-08']), null).length === 0, 'обе закрыты — ничего');
+ok(aheadToday('2027-01-04', its2, new Set(['2027-01-04']), null).length === 0, 'Пн закрыт — ничего (переноса нет)');
+ok(aheadToday('2027-01-04', its2, none, '2027-01-07')[0].extra === null, 'Пт после последнего дня — без Пт');
+const r2 = [
+  { weekday: 3, position: 3, name_vi: 'Bắp cải muối chua', name_ru: 'Квашеная капуста', items: [{ p: 'bap_cai', q: 110 }, { p: 'ca_rot', q: 10 }, { p: 'hanh_tay', q: 5 }, { p: 'dau', q: 5 }, { p: 'duong', q: 1 }, { p: 'muoi', q: 3 }] },
+  { weekday: 5, position: 3, name_vi: 'Salad Vinegret', name_ru: 'Винегрет', items: [{ p: 'cu_den', q: 45 }, { p: 'bap_cai_muoi', q: 35 }, { p: 'dau', q: 5 }] },
+];
+const pr2 = [
+  ...products,
+  { key: 'ca_rot', name_vi: 'Cà rốt', name_ru: 'Морковь', unit: 'g' as const, spice: false },
+  { key: 'hanh_tay', name_vi: 'Hành tây', name_ru: 'Лук', unit: 'g' as const, spice: false },
+  { key: 'dau', name_vi: 'Dầu', name_ru: 'Масло', unit: 'ml' as const, spice: false },
+  { key: 'muoi', name_vi: 'Muối', name_ru: 'Соль', unit: 'g' as const, spice: true },
+];
+const m = buildAheadMessage([{ ...mon[0], orders: 9, extraOrders: 9 }], 3, r2, pr2)!;
+console.log(m.split('\n').map((l) => '    ' + l).join('\n'));
+// Ср 15 порций: капуста 1650; Пт 15 × 35 = 525 g готовой = 4,375 порции техкарты: капуста 481,25 → всего 2131,25
+ok(m.includes('Thứ Tư 06.01 — 15 suất + Thứ Sáu 08.01 cho Salad Vinegret — 15 suất'), 'шапка: обе даты и порции');
+ok(m.includes('Bắp cải trắng (Капуста) — 2,1 kg (Ср 1650 g · Пт 482 g)'), 'капуста: всего и разбивка');
+ok(m.includes('Hành tây (Лук) — 75 g (Ср 75 g)') && m.includes('Dầu (Масло) — 75 ml (Ср 75 ml)'), 'лук и масло — только среда');
+ok(m.includes('Muối (Соль) — 59 g (Ср 45 g · Пт 14 g)') && m.includes('Gia vị') === false, 'соль ≥ 10 g — обычной строкой');
+const onlyFri = buildAheadMessage([{ ...wedClosed[0], orders: 0, extraOrders: 9 }], 3, r2, pr2)!;
+ok(onlyFri.includes('— Thứ Sáu 08.01 cho Salad Vinegret — 15 suất</b>') && onlyFri.includes('Bắp cải trắng (Капуста) — 482 g (Пт 482 g)') && !onlyFri.includes('Hành tây'), 'Ср закрыта — только пятничная часть, без лука и масла');
+const noVin = buildAheadMessage([{ ...mon[0], orders: 1, extraOrders: 9 }], 3, [r2[0]], pr2)!;
+ok(noVin.includes('Hôm nay chuẩn bị trước 2 ngày: Bắp cải muối chua cho Thứ Tư 06.01 — 5 suất'), 'на Пт нет блюда с капустой — как раньше, только Ср');
 console.log(fails ? `\n❌ ПРОВАЛОВ: ${fails}` : '\n✅ все проверки заготовок пройдены');
 if (fails) process.exit(1);
