@@ -13,7 +13,7 @@ import { aheadToday, buildAheadMessage, buildPrepMessage, prepTarget, type PrepI
 
 /**
  * Заготовки повару в Ops (cron 12:00 Дананг, `daily-kitchen-prep`): (1) «🔪 Chuẩn bị cho …» на следующий рабочий день (в субботу — понедельник),
- * (2) «⏰ … за 2 дня» с продуктами из техкарты. Списки — таблица kitchen_prep. Порции = (заказы new+confirmed+delivered на тот день + extra_portions) + 20 %, вверх.
+ * (2) «⏰ … за 2 дня» с продуктами из техкарты (вторая дата той же партией — extra_* в kitchen_prep: Пн — капуста ещё и на пятничный винегрет). Списки — таблица kitchen_prep. Порции = (заказы new+confirmed+delivered на тот день + extra_portions) + 20 %, вверх.
  * Сегодня воскресенье или закрытый день — ничего; целевой день закрыт / после последнего дня — соответствующее сообщение не шлётся.
  * Тело: {date?: 'YYYY-MM-DD' (как будто сегодня), dry_run?: true — только тексты, ничего не шлёт}. Доступ: x-cron-secret или JWT админа (viewer → 403).
  */
@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
       loadClosedDays(db),
       loadLastDay(db),
       db.from('settings').select('value').eq('key', 'extra_portions').maybeSingle(),
-      db.from('kitchen_prep').select('kind, weekday, sort, text_vi, text_ru, recipe_position, lead_days'),
+      db.from('kitchen_prep').select('kind, weekday, sort, text_vi, text_ru, recipe_position, lead_days, extra_weekday, extra_product, extra_yield, extra_skip'),
     ]);
     if (it.error) throw new Error(`kitchen_prep: ${it.error.message}`);
     const items = (it.data ?? []) as PrepItem[];
@@ -59,7 +59,7 @@ Deno.serve(async (req) => {
     let aheadText: string | null = null;
     if (ahead.length) {
       const kr = await loadKitchenRecipes(db);
-      if (kr) aheadText = buildAheadMessage(await Promise.all(ahead.map(async (a) => ({ ...a, orders: await ordersOn(a.date) }))), extra, kr.recipes, kr.products);
+      if (kr) aheadText = buildAheadMessage(await Promise.all(ahead.map(async (a) => ({ ...a, orders: a.date ? await ordersOn(a.date) : 0, extraOrders: a.extra ? await ordersOn(a.extra) : 0 }))), extra, kr.recipes, kr.products);
     }
     if (dry) return json({ ok: true, dry_run: true, today, target, prep, ahead: aheadText });
 
