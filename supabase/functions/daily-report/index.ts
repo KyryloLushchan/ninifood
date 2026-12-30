@@ -11,6 +11,7 @@ import { safeEqual } from '../_shared/security.ts';
 import { chatHint, esc, tg } from '../_shared/telegram.ts';
 import { errMsg } from '../_shared/redact.ts';
 import { buildIngredientsMessage, loadKitchenRecipes } from '../_shared/kitchen-ingredients.ts';
+import { loadWriteoffRefs, planWriteoff, saveWriteoff } from '../_shared/stock-writeoff.ts';
 import { loadClosedDays } from '../_shared/closed-days.ts';
 
 /** Запас порций сверх заказов по умолчанию (повар готовит заказанное + это количество); настройка `extra_portions` (Настройки → Курьеры) важнее. */
@@ -145,7 +146,22 @@ Deno.serve(async (req) => {
         return null;
       }
     };
-    if (dry) return { ok: true as const, dry: kitchenText, ingredients: await ingredientsText(), stage: stageKind, unchanged };
+    // Автосписание со склада (только итог 07:30): продукты — (порции + доп.) × техкарты, упаковка — порции из заказов × настройки. Закрытый день — нет.
+    const writeoffPlan = async () => {
+      if (stageKind !== 'final') return null;
+      const [closed, kr, refs] = await Promise.all([loadClosedDays(db), loadKitchenRecipes(db), loadWriteoffRefs(db)]);
+      if (!kr || closed.has(date)) return null;
+      return planWriteoff(date, portions, EXTRA_PORTIONS, kr.recipes, refs.products, refs.pack);
+    };
+    if (dry) {
+      let stock: unknown = null;
+      try {
+        stock = await writeoffPlan();
+      } catch (e) {
+        stock = { error: errMsg(e) };
+      }
+      return { ok: true as const, dry: kitchenText, ingredients: await ingredientsText(), stock, stage: stageKind, unchanged };
+    }
     const res = await tgSend('sendMessage', { chat_id: kitchenChat, text: kitchenText, parse_mode: 'HTML', disable_web_page_preview: true });
     if (!res.ok) {
       console.error(`daily-report kitchen telegram failed for ${date}:`, res.description);
@@ -171,11 +187,27 @@ Deno.serve(async (req) => {
         }
       }
     }
+    // Списание пишется после отправки итога (не зависит от продуктов повару); ошибка — предупреждение в Orders, отчёт не страдает.
+    let stock: 'written' | 'failed' | 'skipped' = 'skipped';
+    let stockRows = 0;
+    if (stageKind === 'final' && viaCron) {
+      try {
+        const wp = await writeoffPlan();
+        if (wp) {
+          stockRows = await saveWriteoff(db, wp.rows);
+          stock = 'written';
+        }
+      } catch (e) {
+        stock = 'failed';
+        console.error(`daily-report stock writeoff failed for ${date}:`, errMsg(e));
+        await warnOrders(`Не удалось списать продукты и упаковку со склада за ${esc(date)} (${esc(errMsg(e))}).`);
+      }
+    }
     if (stageKind === 'prelim' && viaCron) {
       const { error: snapErr } = await db.from('kitchen_prelim').upsert({ date, text: base, created_at: new Date().toISOString() });
       if (snapErr) console.error('daily-report kitchen_prelim save failed:', snapErr.message); // без снимка итог просто не получит «Без изменений»
     }
-    return { ok: true as const, portions, extra: EXTRA_PORTIONS, total: portions + EXTRA_PORTIONS, cutlery, stage: stageKind, unchanged, ingredients };
+    return { ok: true as const, portions, extra: EXTRA_PORTIONS, total: portions + EXTRA_PORTIONS, cutlery, stage: stageKind, unchanged, ingredients, stock, stock_rows: stockRows };
   };
 
   const sendCourier = async (rows: any[]) => {

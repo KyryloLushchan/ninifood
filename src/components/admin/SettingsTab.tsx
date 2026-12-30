@@ -44,7 +44,12 @@ const PAY = [
   { key: 'courier_fuel_price', label: 'Цена бензина, ₫/л (не используется с 14.12.2026)', kind: 'int', min: 0, max: 200000 },
   { key: 'courier_lunch', label: 'Обед курьера, ₫/день (вычитается из ЗП за каждый рабочий день; 0 — не вычитать)', kind: 'int', min: 0, max: 1000000 },
 ] as const;
-const PAY_DEFAULTS: Record<string, string> = { courier_lunch: '50000', courier_lunch_from: '2026-11-05', extra_portions: '2', courier_pay_from: '2026-11-02', courier_pay_per_address: '20000', courier_fuel_l100: '2.2', courier_fuel_price: '26000' };
+/** Упаковка на 1 обед — автосписание со склада (`_shared/stock-writeoff.ts`). */
+const PACK = [
+  { key: 'stock_pack_boxes', label: 'Боксов на 1 обед' },
+  { key: 'stock_pack_bags', label: 'Пакетов на 1 обед' },
+] as const;
+const PAY_DEFAULTS: Record<string, string> = { courier_lunch: '50000', courier_lunch_from: '2026-11-05', extra_portions: '2', stock_pack_boxes: '4', stock_pack_bags: '1', courier_pay_from: '2026-11-02', courier_pay_per_address: '20000', courier_fuel_l100: '2.2', courier_fuel_price: '26000' };
 const TRIP_DEFAULTS: Record<string, string> = { trip_capacity: '18', courier_speed_kmh: '25', stop_minutes: '4', road_factor: '1.3', depart_time: '13:00', deadline_time: '16:00', trip_gap_min: '10' };
 
 const FIELDS = [
@@ -93,6 +98,7 @@ export function SettingsTab() {
       ...BTN_FLAGS.map((b) => ({ key: b.key, value: btnOn(values, b) ? '1' : '0', is_public: false })),
       { key: COURIER_IDS_KEY, value: ids.join(','), is_public: false },
       { key: 'extra_portions', value: String(Math.min(50, Number((values.extra_portions ?? '2') || 0))), is_public: false },
+      ...PACK.map((f) => ({ key: f.key, value: String(Math.min(20, Number((values[f.key] ?? PAY_DEFAULTS[f.key]) || 0))), is_public: false })),
     ];
     const { error } = await adminDb.from('settings').upsert(rows, { onConflict: 'key' });
     setBusy(false);
@@ -231,6 +237,7 @@ export function SettingsTab() {
           {row('Кнопки клиенту', BTN_FLAGS.filter((b) => btnOn(values, b)).map((b) => b.label).join(', ') || 'нет')}
           {row('Курьер: Telegram id', values[COURIER_IDS_KEY] || '—')}
           {row('Доп. порции в день (кухня)', values.extra_portions ?? '2')}
+          {PACK.map((f) => row(f.label, values[f.key] ?? PAY_DEFAULTS[f.key]))}
         </Card>
         <Card className="divide-y divide-line">
           <div className="pb-2 text-[17px] font-extrabold">ЗП курьера</div>
@@ -319,6 +326,12 @@ export function SettingsTab() {
           <Label>Доп. порции в день (отчёт кухне: заказанные + эти порции)</Label>
           <input className={inputCls} inputMode="numeric" value={values.extra_portions ?? PAY_DEFAULTS.extra_portions} onChange={(e) => setValues({ ...values, extra_portions: e.target.value.replace(/\D/g, '') })} />
         </div>
+        {PACK.map((f) => (
+          <div key={f.key}>
+            <Label>{f.label} (списание со склада в 07:30, только на заказанные обеды, без доп. порций)</Label>
+            <input className={inputCls} inputMode="numeric" value={values[f.key] ?? PAY_DEFAULTS[f.key]} onChange={(e) => setValues({ ...values, [f.key]: e.target.value.replace(/\D/g, '') })} />
+          </div>
+        ))}
         <div>
           <Label>Курьер: Telegram id (кнопка «Доставлено» в группе курьера; несколько — через запятую; админы из ADMIN_TG_IDS тоже могут)</Label>
           <input className={inputCls} inputMode="numeric" placeholder="например 524375262" value={values[COURIER_IDS_KEY] ?? ''} onChange={(e) => setValues({ ...values, [COURIER_IDS_KEY]: e.target.value })} />
