@@ -12,7 +12,7 @@ import { chatHint, esc, tg } from '../_shared/telegram.ts';
 import { errMsg } from '../_shared/redact.ts';
 import { buildIngredientsMessage, loadKitchenRecipes } from '../_shared/kitchen-ingredients.ts';
 import { loadWriteoffRefs, planWriteoff, saveWriteoff } from '../_shared/stock-writeoff.ts';
-import { loadClosedDays } from '../_shared/closed-days.ts';
+import { dayOffReason, loadClosedDays } from '../_shared/closed-days.ts';
 
 /** Запас порций сверх заказов по умолчанию (повар готовит заказанное + это количество); настройка `extra_portions` (Настройки → Курьеры) важнее. */
 const DEFAULT_EXTRA_PORTIONS = 2;
@@ -73,6 +73,8 @@ Deno.serve(async (req) => {
     return tg(method, body);
   };
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  // Закрытый день (settings.closed_days — тот же список, что у сайта и send-order): ни порций кухне (00:00, 07:30), ни продуктов/списания, ни отчёта курьеру и маршрута (09:00). Как воскресенье.
+  if (dayOffReason(date, await loadClosedDays(db))) return json({ ok: true, skipped: 'closed_day', date, ...(dry ? { dry_run: true } : {}) });
   const ordersChat = Deno.env.get('ORDERS_CHAT_ID')!;
   const warnOrders = async (text: string) => {
     try {
