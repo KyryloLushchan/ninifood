@@ -12,3 +12,9 @@ export async function loadClosedDays(db: any): Promise<Set<string>> {
   const { data } = await db.from('settings').select('value').eq('key', 'closed_days').maybeSingle();
   return new Set(parseClosedDays(data?.value));
 }
+
+/** Почему в этот день кухня/курьер не работают (ежедневные рассылки daily-report не шлются): воскресенье или закрытый день; иначе null. */
+export function dayOffReason(date: string, closed: Set<string>): 'sunday' | 'closed_day' | null {
+  if (new Date(`${date}T00:00:00Z`).getUTCDay() === 0) return 'sunday';
+  return closed.has(date) ? 'closed_day' : null;
+}
