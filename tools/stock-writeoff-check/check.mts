@@ -1,5 +1,5 @@
 // Проверка автосписания со склада без БД: node --experimental-strip-types tools/stock-writeoff-check/check.mts
-import { packSetting, planWriteoff, type StockProduct } from '../../supabase/functions/_shared/stock-writeoff.ts';
+import { packSetting, planWriteoff, plural, type StockProduct } from '../../supabase/functions/_shared/stock-writeoff.ts';
 import type { KitchenRecipe } from '../../supabase/functions/_shared/kitchen-ingredients.ts';
 
 let fails = 0;
@@ -35,13 +35,22 @@ ok(kp.comment === 'Авто: техкарта Ср 30.12 — 11 порций' &&
 ok(kp.auto_key === 'recipe:2026-12-30:khoai_tay' && box.auto_key === 'pack:2026-12-30:hop', 'ключи повтора');
 ok(new Set(w.rows.map((r) => r.auto_key)).size === w.rows.length, 'одна запись на продукт');
 
-// Нет заказов: продукты на доп. порции, упаковки нет
-const z = by(planWriteoff('2026-12-30', 0, 3, recipes, products, { boxes: 4, bags: 1 }).rows);
-ok(z.khoai_tay === 630 && !('hop' in z) && !('tui' in z), 'нет заказов: продукты на 3 доп., упаковка 0');
+// Нет заказов: ничего (ни продуктов на доп. порции, ни упаковки)
+ok(planWriteoff('2026-12-30', 0, 3, recipes, products, { boxes: 4, bags: 1 }).rows.length === 0, 'нет заказов: ничего не списывается');
+// Воскресенье — ничего
+ok(planWriteoff('2027-01-03', 5, 3, [...recipes, { weekday: 0, position: 1, name_vi: '', name_ru: '', items: [{ p: 'khoai_tay', q: 1 }] }], products, { boxes: 4, bags: 1 }).rows.length === 0, 'воскресенье: ничего');
+// Склонение
+const c1 = planWriteoff('2027-01-04', 1, 3, [{ ...recipes[0], weekday: 1 }], products, { boxes: 4, bags: 1 }).rows;
+ok(c1.some((r) => r.comment === 'Авто: техкарта Пн 04.01 — 4 порции') && c1.some((r) => r.comment === 'Авто: упаковка Пн 04.01 — 1 обед'), '4 порции / 1 обед');
+const c2 = planWriteoff('2027-01-04', 2, 0, [{ ...recipes[0], weekday: 1 }], products, { boxes: 4, bags: 1 }).rows;
+ok(c2.some((r) => r.comment === 'Авто: упаковка Пн 04.01 — 2 обеда'), '2 обеда');
+const c3 = planWriteoff('2027-01-04', 1, 0, [{ ...recipes[0], weekday: 1 }], products, { boxes: 4, bags: 1 }).rows;
+ok(c3.some((r) => r.comment === 'Авто: техкарта Пн 04.01 — 1 порция'), '1 порция');
+ok(plural(11, 'обед', 'обеда', 'обедов') === '11 обедов' && plural(21, 'обед', 'обеда', 'обедов') === '21 обед' && plural(14, 'порция', 'порции', 'порций') === '14 порций' && plural(22, 'порция', 'порции', 'порций') === '22 порции', '11 обедов / 21 обед / 14 порций / 22 порции');
 // Упаковка 0 в настройке — записи нет; воскресенье/нет техкарт — только упаковка
 ok(!('tui' in by(planWriteoff('2026-12-30', 5, 3, recipes, products, { boxes: 4, bags: 0 }).rows)), 'пакетов 0 → записи нет');
-const sun = planWriteoff('2027-01-03', 5, 3, recipes, products, { boxes: 4, bags: 1 }).rows;
-ok(sun.length === 2 && sun.every((r) => r.auto_key.startsWith('pack:')), 'день без техкарт — только упаковка');
+const nr = planWriteoff('2027-01-02', 5, 3, recipes, products, { boxes: 4, bags: 1 }).rows;
+ok(nr.length === 2 && nr.every((r) => r.auto_key.startsWith('pack:')), 'день без техкарт — только упаковка');
 // Нет продукта упаковки в справочнике — не пишем
 ok(!planWriteoff('2026-12-30', 5, 3, recipes, products.filter((p) => p.key !== 'tui'), { boxes: 4, bags: 1 }).rows.some((r) => r.product_key === 'tui'), 'нет «Пакетов» в справочнике — пропуск');
 
