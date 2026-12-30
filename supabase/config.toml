@@ -495,3 +495,6 @@ verify_jwt = false
 
 [functions.kitchen-prep]
 verify_jwt = false
+
+[functions.income-report]
+verify_jwt = false
