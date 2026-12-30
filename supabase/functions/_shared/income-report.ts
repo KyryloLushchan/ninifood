@@ -2,7 +2,7 @@
 // Источники и время — те же, что у метки в «Кассе»: «Нал» — автозапись наличных (время — отметка админом «Доставлено»
 // первого дня, order_days.delivered_at; нет — время записи); «QR» / «Прочее» — подтверждённые/доставленные заказы
 // (время — первое подтверждение orders.confirmed_at; нет — время создания); ручной приход — время записи, метка — категория.
-// Расходы не входят. Чистые функции — без БД и Telegram (кроме loadIncome). Проверка: tools/income-report-check/check.mts.
+// Последняя строка — «💰 Итого: …» (тот же формат сумм; нет поступлений — итога нет). Расходы не входят. Чистые функции — без БД и Telegram (кроме loadIncome). Проверка: tools/income-report-check/check.mts.
 
 export interface IncomeItem {
   at: string; // ISO (UTC)
@@ -43,7 +43,8 @@ export function buildIncomeMessage(day: string, items: IncomeItem[]): string {
       const p = parts(it.at);
       return `${p.date === day ? '' : `${ddmm(p.date)} `}${p.hm} — ${fmtK(it.amount)} · ${it.tag}`;
     });
-  return [head, ...lines].join('\n');
+  const total = items.reduce((n, it) => n + Math.round(it.amount), 0);
+  return [head, ...lines, `💰 Итого: ${fmtK(total)}`].join('\n');
 }
 
 /** Приходы за окно (service role). */
